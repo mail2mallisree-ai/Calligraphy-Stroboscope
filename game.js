@@ -5,16 +5,19 @@ const welcomeScreen = document.querySelector("#welcome-screen");
 const studioHud = document.querySelector("#studio-hud");
 const startButton = document.querySelector("#start-button");
 const backButton = document.querySelector("#back-button");
+const aimButton = document.querySelector("#aim-button");
+const flashButton = document.querySelector("#flash-button");
+const strobeStatus = document.querySelector("#strobe-status");
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 const gears = [
-  { x: 0.3, y: 0.59, radius: 0.105, teeth: 12, speed: 0.2, phase: 0.45, label: "01" },
-  { x: 0.57, y: 0.47, radius: 0.12, teeth: 14, speed: -0.15, phase: 2.3, label: "02" },
-  { x: 0.83, y: 0.62, radius: 0.09, teeth: 11, speed: 0.24, phase: 4.2, label: "03" }
+  { x: 0.3, y: 0.59, radius: 0.105, teeth: 12, speed: 1.45, phase: 0.45, label: "01", shutterIndex: 0 },
+  { x: 0.57, y: 0.47, radius: 0.12, teeth: 14, speed: -1.8, phase: 2.3, label: "02", shutterIndex: 1 },
+  { x: 0.83, y: 0.62, radius: 0.09, teeth: 11, speed: 2.1, phase: 4.2, label: "03", shutterIndex: 1 }
 ];
 const shutters = [
-  { x: 0.16, y: 0.36, radius: 0.075, speed: 0.32, phase: 0.4, label: "A" },
-  { x: 0.76, y: 0.31, radius: 0.09, speed: -0.23, phase: 2.1, label: "B" }
+  { x: 0.16, y: 0.36, radius: 0.075, speed: 0.55, phase: 0.4, label: "A" },
+  { x: 0.76, y: 0.31, radius: 0.09, speed: -0.7, phase: 2.1, label: "B" }
 ];
 const platforms = [
   { x: 0.06, y: 0.68, width: 0.2 },
@@ -31,6 +34,14 @@ let lastFrameTime = 0;
 let elapsed = 0;
 const heldKeys = new Set();
 const pointerControl = { active: false, x: 0 };
+const strobe = {
+  aiming: false,
+  gearIndex: 0,
+  shutterAngle: 0,
+  lastAlignment: "",
+  feedback: null,
+  flashStartedAt: -Infinity
+};
 const player = {
   x: 0,
   y: 0,
@@ -105,6 +116,148 @@ function jumpPlayer() {
   player.velocityY = -Math.min(width, height) * 1.12;
   player.grounded = false;
   player.platformIndex = -1;
+}
+
+function getGearAngle(gear) {
+  return gear.frozen ? gear.frozenAngle : elapsed * gear.speed + gear.phase;
+}
+
+function getGearCenter(gear) {
+  return { x: width * gear.x, y: height * gear.y };
+}
+
+function getShutterCenter(shutter) {
+  return { x: width * shutter.x, y: height * shutter.y };
+}
+
+function angleDistance(first, second) {
+  return Math.abs(Math.atan2(Math.sin(first - second), Math.cos(first - second)));
+}
+
+function getStrobeAlignment() {
+  const gear = gears[strobe.gearIndex];
+  const shutter = shutters[gear.shutterIndex];
+  const gearCenter = getGearCenter(gear);
+  const shutterCenter = getShutterCenter(shutter);
+  const aimAngle = Math.atan2(gearCenter.y - shutterCenter.y, gearCenter.x - shutterCenter.x);
+  const gapAngle = getGearAngle(gear) + Math.PI * 1.5;
+  const gapToShutterAngle = Math.atan2(
+    shutterCenter.y - gearCenter.y,
+    shutterCenter.x - gearCenter.x
+  );
+
+  return {
+    aimAligned: angleDistance(strobe.shutterAngle, aimAngle) < 0.2,
+    gapAligned: angleDistance(gapAngle, gapToShutterAngle) < 0.22
+  };
+}
+
+function setStrobeStatus(message, state) {
+  strobeStatus.textContent = message;
+  strobeStatus.dataset.state = state;
+}
+
+function setAimMode(enabled) {
+  strobe.aiming = enabled;
+  strobe.lastAlignment = "";
+  pointerControl.active = false;
+  aimButton.setAttribute("aria-pressed", String(enabled));
+  flashButton.disabled = !enabled;
+
+  if (enabled) {
+    const gear = gears[strobe.gearIndex];
+    const gearCenter = getGearCenter(gear);
+    const shutterCenter = getShutterCenter(shutters[gear.shutterIndex]);
+    strobe.shutterAngle = Math.atan2(
+      gearCenter.y - shutterCenter.y,
+      gearCenter.x - shutterCenter.x
+    );
+    setStrobeStatus("Aim at a gear, then flash when its green gap faces the shutter.", "aim");
+  } else {
+    setStrobeStatus("Press F or Aim shutter to begin.", "");
+  }
+}
+
+function aimAtPointer(point) {
+  let nearestGearIndex = 0;
+  let nearestDistance = Infinity;
+
+  gears.forEach((gear, index) => {
+    const center = getGearCenter(gear);
+    const distance = Math.hypot(center.x - point.x, center.y - point.y);
+    if (distance < nearestDistance) {
+      nearestDistance = distance;
+      nearestGearIndex = index;
+    }
+  });
+
+  strobe.gearIndex = nearestGearIndex;
+  const gear = gears[nearestGearIndex];
+  const shutterCenter = getShutterCenter(shutters[gear.shutterIndex]);
+  strobe.shutterAngle = Math.atan2(point.y - shutterCenter.y, point.x - shutterCenter.x);
+  strobe.lastAlignment = "";
+}
+
+function fireStrobe() {
+  if (!strobe.aiming) return;
+
+  const gear = gears[strobe.gearIndex];
+  const alignment = getStrobeAlignment();
+  const successful = alignment.aimAligned && alignment.gapAligned;
+  const now = performance.now();
+  strobe.flashStartedAt = now;
+
+  if (successful) {
+    gear.frozen = true;
+    gear.frozenAngle = getGearAngle(gear);
+    gear.freezeUntil = elapsed + 3;
+    strobe.feedback = {
+      type: "success",
+      text: `GEAR ${gear.label} FROZEN`,
+      gearIndex: strobe.gearIndex,
+      startedAt: now
+    };
+    setStrobeStatus(`Gear ${gear.label} frozen for 3 seconds. Nice timing!`, "success");
+    return;
+  }
+
+  const message = !alignment.aimAligned
+    ? "Missed — point the shutter aperture at the gear."
+    : "Too early or late — wait for the green gap to line up.";
+  strobe.feedback = {
+    type: "miss",
+    text: !alignment.aimAligned ? "AIM MISSED" : "TIMING MISSED",
+    gearIndex: strobe.gearIndex,
+    startedAt: now
+  };
+  setStrobeStatus(message, "miss");
+}
+
+function updateStrobeStatus() {
+  if (!strobe.aiming) return;
+
+  const alignment = getStrobeAlignment();
+  const state = !alignment.aimAligned ? "aim" : alignment.gapAligned ? "ready" : "wait";
+  if (state === strobe.lastAlignment) return;
+  strobe.lastAlignment = state;
+
+  const gear = gears[strobe.gearIndex];
+  if (state === "ready") {
+    setStrobeStatus(`Aligned with gear ${gear.label} — flash now!`, "ready");
+  } else if (state === "wait") {
+    setStrobeStatus(`Shutter aligned with gear ${gear.label} — wait for its green gap.`, "wait");
+  } else {
+    setStrobeStatus(`Aim shutter ${gears[strobe.gearIndex].shutterIndex === 0 ? "A" : "B"} at gear ${gear.label}.`, "aim");
+  }
+}
+
+function updateGearFreezes() {
+  for (const gear of gears) {
+    if (gear.frozen && elapsed >= gear.freezeUntil) {
+      gear.phase = gear.frozenAngle - elapsed * gear.speed;
+      gear.frozen = false;
+    }
+  }
 }
 
 function updatePlayer(delta) {
