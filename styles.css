@@ -442,6 +442,45 @@ h1 span {
   }
 }
 
+@media (max-height: 650px) {
+  .studio {
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+
+  .studio-bar {
+    min-height: 30px;
+    margin-bottom: 10px;
+  }
+
+  .game-frame {
+    min-height: min(690px, calc(100vh - 105px));
+  }
+
+  .welcome-screen {
+    padding-top: 24px;
+    padding-bottom: 24px;
+  }
+
+  .eyebrow {
+    margin-bottom: 12px;
+  }
+
+  .intro-copy {
+    margin-top: 14px;
+    line-height: 1.5;
+  }
+
+  .welcome-divider {
+    margin-top: 14px;
+    margin-bottom: 12px;
+  }
+
+  .primary-button {
+    margin-top: 17px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
