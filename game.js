@@ -562,6 +562,98 @@ function drawPlayer() {
   context.restore();
 }
 
+function drawGearTarget(gear, index) {
+  if (index !== strobe.gearIndex && !gear.frozen) return;
+
+  const center = getGearCenter(gear);
+  const radius = Math.min(width, height) * gear.radius;
+  const alignment = index === strobe.gearIndex ? getStrobeAlignment() : null;
+
+  context.beginPath();
+  context.arc(center.x, center.y, radius * 1.36, 0, Math.PI * 2);
+  context.setLineDash(gear.frozen ? [] : [4, 4]);
+  context.strokeStyle = gear.frozen
+    ? "#637b57"
+    : alignment && alignment.aimAligned && alignment.gapAligned
+      ? "#637b57"
+      : "#a8754d";
+  context.lineWidth = Math.max(2, radius * 0.045);
+  context.stroke();
+  context.setLineDash([]);
+
+  if (gear.frozen) {
+    context.fillStyle = "#526949";
+    context.font = "600 9px Arial";
+    context.textAlign = "center";
+    context.fillText("FROZEN", center.x, center.y + radius * 1.62);
+  }
+}
+
+function drawAimGuide() {
+  if (!strobe.aiming) return;
+
+  const gear = gears[strobe.gearIndex];
+  const shutter = shutters[gear.shutterIndex];
+  const gearCenter = getGearCenter(gear);
+  const shutterCenter = getShutterCenter(shutter);
+  const distance = Math.hypot(gearCenter.x - shutterCenter.x, gearCenter.y - shutterCenter.y);
+  const endX = shutterCenter.x + Math.cos(strobe.shutterAngle) * distance;
+  const endY = shutterCenter.y + Math.sin(strobe.shutterAngle) * distance;
+  const alignment = getStrobeAlignment();
+
+  context.save();
+  context.beginPath();
+  context.moveTo(shutterCenter.x, shutterCenter.y);
+  context.lineTo(endX, endY);
+  context.setLineDash([6, 5]);
+  context.strokeStyle = alignment.aimAligned
+    ? alignment.gapAligned ? "rgba(91, 119, 76, 0.9)" : "rgba(171, 126, 67, 0.8)"
+    : "rgba(152, 75, 53, 0.68)";
+  context.lineWidth = Math.max(1.5, Math.min(width, height) * 0.003);
+  context.stroke();
+  context.setLineDash([]);
+
+  context.beginPath();
+  context.arc(endX, endY, Math.max(3, Math.min(width, height) * 0.009), 0, Math.PI * 2);
+  context.fillStyle = alignment.aimAligned ? "#637b57" : "#a04e34";
+  context.fill();
+  context.restore();
+}
+
+function drawStrobeEffects() {
+  const now = performance.now();
+  const flashProgress = (now - strobe.flashStartedAt) / 140;
+
+  if (flashProgress >= 0 && flashProgress < 1) {
+    context.fillStyle = `rgba(255, 250, 231, ${(1 - flashProgress) * 0.62})`;
+    context.fillRect(0, 0, width, height);
+  }
+
+  if (!strobe.feedback || now - strobe.feedback.startedAt > 1800) return;
+
+  const gear = gears[strobe.feedback.gearIndex];
+  const center = getGearCenter(gear);
+  const radius = Math.min(width, height) * gear.radius;
+  const labelWidth = context.measureText(strobe.feedback.text).width + 18;
+  const labelX = Math.max(labelWidth / 2 + 8, Math.min(width - labelWidth / 2 - 8, center.x));
+  const labelY = Math.max(28, center.y - radius * 1.58);
+
+  context.save();
+  context.beginPath();
+  context.arc(center.x, center.y, radius * 1.48, 0, Math.PI * 2);
+  context.strokeStyle = strobe.feedback.type === "success" ? "#637b57" : "#a04e34";
+  context.lineWidth = 3;
+  context.stroke();
+  context.font = "600 10px Arial";
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.fillStyle = strobe.feedback.type === "success" ? "rgba(74, 99, 62, 0.94)" : "rgba(142, 65, 46, 0.94)";
+  context.fillRect(labelX - labelWidth / 2, labelY - 10, labelWidth, 20);
+  context.fillStyle = "#fff4dc";
+  context.fillText(strobe.feedback.text, labelX, labelY);
+  context.restore();
+}
+
 function drawBackdrop() {
   context.save();
   context.strokeStyle = "rgba(111, 78, 49, 0.15)";
@@ -596,19 +688,24 @@ function renderScene() {
   }
 
   const unit = Math.min(width, height);
-  for (const gear of gears) {
+  for (const [index, gear] of gears.entries()) {
     const radius = unit * gear.radius;
-    drawGear(width * gear.x, height * gear.y, radius, gear.teeth, elapsed * gear.speed + gear.phase, gear.label);
+    drawGear(width * gear.x, height * gear.y, radius, gear.teeth, getGearAngle(gear), gear.label);
+    drawGearTarget(gear, index);
   }
 
-  for (const shutter of shutters) {
+  for (const [index, shutter] of shutters.entries()) {
     const radius = unit * shutter.radius;
-    drawShutter(width * shutter.x, height * shutter.y, radius, elapsed * shutter.speed + shutter.phase, shutter.label);
+    const aimedAtShutter = strobe.aiming && gears[strobe.gearIndex].shutterIndex === index;
+    const angle = aimedAtShutter ? strobe.shutterAngle : elapsed * shutter.speed + shutter.phase;
+    drawShutter(width * shutter.x, height * shutter.y, radius, angle, shutter.label);
   }
 
+  drawAimGuide();
   if (!studioHud.hidden) {
     drawPlayer();
   }
+  drawStrobeEffects();
 }
 
 function animate(timestamp) {
