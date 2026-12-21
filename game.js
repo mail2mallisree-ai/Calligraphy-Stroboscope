@@ -740,6 +740,7 @@ function enterStudio() {
 }
 
 function returnToIntroduction() {
+  setAimMode(false);
   studioHud.hidden = true;
   welcomeScreen.hidden = false;
   heldKeys.clear();
@@ -753,14 +754,22 @@ function handleKeyDown(event) {
   const key = event.key.toLowerCase();
   const movementKeys = ["arrowleft", "arrowright", "a", "d"];
   const jumpKeys = [" ", "arrowup", "w"];
-  if (movementKeys.includes(key) || jumpKeys.includes(key)) {
+  if (movementKeys.includes(key) || jumpKeys.includes(key) || key === "f" || key === "escape") {
     event.preventDefault();
   }
 
-  if (movementKeys.includes(key)) {
+  if (key === "f" && !event.repeat) {
+    setAimMode(!strobe.aiming);
+  } else if (key === "escape" && strobe.aiming) {
+    setAimMode(false);
+  } else if (movementKeys.includes(key)) {
     heldKeys.add(key);
   } else if (jumpKeys.includes(key) && !event.repeat) {
-    jumpPlayer();
+    if (strobe.aiming) {
+      fireStrobe();
+    } else {
+      jumpPlayer();
+    }
   }
 }
 
@@ -778,6 +787,12 @@ function handlePointerDown(event) {
 
   event.preventDefault();
   const point = pointerPosition(event);
+  if (strobe.aiming) {
+    aimAtPointer(point);
+    fireStrobe();
+    return;
+  }
+
   pointerControl.active = true;
   pointerControl.x = point.x;
 
@@ -789,6 +804,11 @@ function handlePointerDown(event) {
 }
 
 function handlePointerMove(event) {
+  if (strobe.aiming) {
+    aimAtPointer(pointerPosition(event));
+    return;
+  }
+
   if (!pointerControl.active) return;
   pointerControl.x = pointerPosition(event).x;
 }
@@ -802,6 +822,8 @@ function handlePointerEnd(event) {
 
 startButton.addEventListener("click", enterStudio);
 backButton.addEventListener("click", returnToIntroduction);
+aimButton.addEventListener("click", () => setAimMode(!strobe.aiming));
+flashButton.addEventListener("click", fireStrobe);
 window.addEventListener("keydown", handleKeyDown);
 window.addEventListener("keyup", handleKeyUp);
 window.addEventListener("blur", () => heldKeys.clear());
