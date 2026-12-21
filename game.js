@@ -20,8 +20,8 @@ const platforms = [
   { x: 0.06, y: 0.68, width: 0.2 },
   { x: 0.38, y: 0.55, width: 0.2 },
   { x: 0.7, y: 0.69, width: 0.24 },
-  { x: 0.56, y: 0.24, width: 0.2 },
-  { x: 0.05, y: 0.86, width: 0.9 }
+  { x: 0.56, y: 0.34, width: 0.2 },
+  { x: 0.02, y: 0.86, width: 0.96 }
 ];
 
 let width = 0;
@@ -29,16 +29,131 @@ let height = 0;
 let pixelRatio = 1;
 let lastFrameTime = 0;
 let elapsed = 0;
+const heldKeys = new Set();
+const pointerControl = { active: false, x: 0 };
+const player = {
+  x: 0,
+  y: 0,
+  width: 0,
+  height: 0,
+  velocityX: 0,
+  velocityY: 0,
+  grounded: false,
+  platformIndex: -1,
+  facing: 1,
+  initialized: false
+};
 
 function resizeCanvas() {
   const bounds = gameFrame.getBoundingClientRect();
+  const previousWidth = width;
+  const previousHeight = height;
   pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
   width = bounds.width;
   height = bounds.height;
   canvas.width = Math.round(width * pixelRatio);
   canvas.height = Math.round(height * pixelRatio);
   context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+
+  if (player.initialized) {
+    const horizontalRatio = previousWidth ? player.x / previousWidth : 0.09;
+    player.width = Math.max(20, Math.min(32, Math.min(width, height) * 0.044));
+    player.height = Math.max(30, Math.min(48, Math.min(width, height) * 0.076));
+    player.x = Math.min(width - player.width, horizontalRatio * width);
+
+    if (player.grounded && player.platformIndex >= 0) {
+      const platform = getPlatformBounds()[player.platformIndex];
+      player.y = platform.y - player.height;
+    } else if (previousHeight) {
+      player.y = (player.y / previousHeight) * height;
+    }
+  }
+
   renderScene();
+}
+
+function getPlatformBounds() {
+  const platformHeight = Math.max(7, Math.min(width, height) * 0.018);
+  return platforms.map((platform, index) => ({
+    x: width * platform.x,
+    y: height * platform.y,
+    width: width * platform.width,
+    height: platformHeight,
+    index
+  }));
+}
+
+function resetPlayer() {
+  const unit = Math.min(width, height);
+  const floorIndex = platforms.length - 1;
+  const floor = getPlatformBounds()[floorIndex];
+  player.width = Math.max(20, Math.min(32, unit * 0.044));
+  player.height = Math.max(30, Math.min(48, unit * 0.076));
+  player.x = width * 0.09;
+  player.y = floor.y - player.height;
+  player.velocityX = 0;
+  player.velocityY = 0;
+  player.grounded = true;
+  player.platformIndex = floorIndex;
+  player.facing = 1;
+  player.initialized = true;
+}
+
+function jumpPlayer() {
+  if (!player.grounded) return;
+
+  player.velocityY = -Math.min(width, height) * 1.12;
+  player.grounded = false;
+  player.platformIndex = -1;
+}
+
+function updatePlayer(delta) {
+  if (!player.initialized) return;
+
+  const leftPressed = heldKeys.has("arrowleft") || heldKeys.has("a");
+  const rightPressed = heldKeys.has("arrowright") || heldKeys.has("d");
+  let direction = Number(rightPressed) - Number(leftPressed);
+
+  if (direction === 0 && pointerControl.active) {
+    const target = pointerControl.x - (player.x + player.width / 2);
+    if (Math.abs(target) > player.width * 0.35) {
+      direction = Math.sign(target);
+    }
+  }
+
+  const unit = Math.min(width, height);
+  player.velocityX = direction * unit * 0.68;
+  if (direction) player.facing = direction;
+  player.x = Math.max(0, Math.min(width - player.width, player.x + player.velocityX * delta));
+
+  const previousBottom = player.y + player.height;
+  player.velocityY += unit * 2.2 * delta;
+  player.y += player.velocityY * delta;
+  player.grounded = false;
+  player.platformIndex = -1;
+
+  if (player.velocityY >= 0) {
+    const nextBottom = player.y + player.height;
+    const landing = getPlatformBounds()
+      .sort((a, b) => a.y - b.y)
+      .find((platform) =>
+        previousBottom <= platform.y + 1 &&
+        nextBottom >= platform.y &&
+        player.x + player.width > platform.x &&
+        player.x < platform.x + platform.width
+      );
+
+    if (landing) {
+      player.y = landing.y - player.height;
+      player.velocityY = 0;
+      player.grounded = true;
+      player.platformIndex = landing.index;
+    }
+  }
+
+  if (player.y > height + player.height) {
+    resetPlayer();
+  }
 }
 
 function drawGear(cx, cy, radius, teeth, angle, label) {
@@ -217,6 +332,83 @@ function drawPlatform(x, y, platformWidth) {
   }
 }
 
+function drawPlayer() {
+  if (!player.initialized) return;
+
+  const { x, y, width: playerWidth, height: playerHeight } = player;
+  const walkCycle = player.grounded && player.velocityX !== 0 ? Math.sin(elapsed * 12) : 0;
+  const direction = player.facing;
+
+  context.save();
+  context.translate(x + playerWidth / 2, y);
+  context.scale(direction, 1);
+
+  context.beginPath();
+  context.ellipse(0, playerHeight * 0.98, playerWidth * 0.43, playerHeight * 0.09, 0, 0, Math.PI * 2);
+  context.fillStyle = "rgba(73, 48, 34, 0.22)";
+  context.fill();
+
+  context.strokeStyle = "#493327";
+  context.lineWidth = Math.max(2, playerWidth * 0.085);
+  context.lineCap = "round";
+  context.beginPath();
+  context.moveTo(-playerWidth * 0.12, playerHeight * 0.78);
+  context.lineTo(-playerWidth * 0.18 + walkCycle * playerWidth * 0.12, playerHeight * 0.94);
+  context.moveTo(playerWidth * 0.12, playerHeight * 0.78);
+  context.lineTo(playerWidth * 0.18 - walkCycle * playerWidth * 0.12, playerHeight * 0.94);
+  context.stroke();
+
+  context.beginPath();
+  context.moveTo(-playerWidth * 0.36, playerHeight * 0.43);
+  context.lineTo(-playerWidth * 0.55, playerHeight * 0.66);
+  context.stroke();
+
+  context.beginPath();
+  context.moveTo(-playerWidth * 0.2, playerHeight * 0.33);
+  context.quadraticCurveTo(-playerWidth * 0.49, playerHeight * 0.54, -playerWidth * 0.23, playerHeight * 0.82);
+  context.quadraticCurveTo(0, playerHeight * 0.9, playerWidth * 0.25, playerHeight * 0.82);
+  context.lineTo(playerWidth * 0.35, playerHeight * 0.46);
+  context.closePath();
+  context.fillStyle = "#954b36";
+  context.fill();
+  context.strokeStyle = "#573728";
+  context.lineWidth = Math.max(1, playerWidth * 0.045);
+  context.stroke();
+
+  context.beginPath();
+  context.moveTo(playerWidth * 0.26, playerHeight * 0.41);
+  context.lineTo(playerWidth * 0.5, playerHeight * 0.29);
+  context.strokeStyle = "#573728";
+  context.lineWidth = Math.max(1, playerWidth * 0.07);
+  context.stroke();
+
+  context.beginPath();
+  context.arc(0, playerHeight * 0.25, playerWidth * 0.19, 0, Math.PI * 2);
+  context.fillStyle = "#e7c89b";
+  context.fill();
+  context.strokeStyle = "#573728";
+  context.lineWidth = Math.max(1, playerWidth * 0.045);
+  context.stroke();
+
+  context.beginPath();
+  context.arc(-playerWidth * 0.025, playerHeight * 0.19, playerWidth * 0.19, Math.PI, Math.PI * 2);
+  context.lineTo(playerWidth * 0.16, playerHeight * 0.23);
+  context.quadraticCurveTo(0, playerHeight * 0.17, -playerWidth * 0.19, playerHeight * 0.27);
+  context.fillStyle = "#423026";
+  context.fill();
+
+  context.beginPath();
+  context.arc(playerWidth * 0.065, playerHeight * 0.27, Math.max(1, playerWidth * 0.025), 0, Math.PI * 2);
+  context.fillStyle = "#39281f";
+  context.fill();
+
+  context.beginPath();
+  context.arc(playerWidth * 0.17, playerHeight * 0.62, playerWidth * 0.075, 0, Math.PI * 2);
+  context.fillStyle = "#d4ad71";
+  context.fill();
+  context.restore();
+}
+
 function drawBackdrop() {
   context.save();
   context.strokeStyle = "rgba(111, 78, 49, 0.15)";
@@ -260,12 +452,19 @@ function renderScene() {
     const radius = unit * shutter.radius;
     drawShutter(width * shutter.x, height * shutter.y, radius, elapsed * shutter.speed + shutter.phase, shutter.label);
   }
+
+  if (!studioHud.hidden) {
+    drawPlayer();
+  }
 }
 
 function animate(timestamp) {
   if (lastFrameTime) {
     const delta = Math.min((timestamp - lastFrameTime) / 1000, 0.05);
     elapsed += reducedMotion.matches ? 0 : delta;
+    if (!studioHud.hidden) {
+      updatePlayer(delta);
+    }
   }
   lastFrameTime = timestamp;
   renderScene();
@@ -275,17 +474,80 @@ function animate(timestamp) {
 function enterStudio() {
   welcomeScreen.hidden = true;
   studioHud.hidden = false;
-  backButton.focus();
+  resetPlayer();
+  gameFrame.focus();
 }
 
 function returnToIntroduction() {
   studioHud.hidden = true;
   welcomeScreen.hidden = false;
+  heldKeys.clear();
+  pointerControl.active = false;
   startButton.focus();
+}
+
+function handleKeyDown(event) {
+  if (studioHud.hidden || event.target instanceof HTMLButtonElement) return;
+
+  const key = event.key.toLowerCase();
+  const movementKeys = ["arrowleft", "arrowright", "a", "d"];
+  const jumpKeys = [" ", "arrowup", "w"];
+  if (movementKeys.includes(key) || jumpKeys.includes(key)) {
+    event.preventDefault();
+  }
+
+  if (movementKeys.includes(key)) {
+    heldKeys.add(key);
+  } else if (jumpKeys.includes(key) && !event.repeat) {
+    jumpPlayer();
+  }
+}
+
+function handleKeyUp(event) {
+  heldKeys.delete(event.key.toLowerCase());
+}
+
+function pointerPosition(event) {
+  const bounds = canvas.getBoundingClientRect();
+  return { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+}
+
+function handlePointerDown(event) {
+  if (studioHud.hidden || event.button !== 0) return;
+
+  event.preventDefault();
+  const point = pointerPosition(event);
+  pointerControl.active = true;
+  pointerControl.x = point.x;
+
+  if (event.pointerType === "touch" || point.y < player.y - player.height * 0.2) {
+    jumpPlayer();
+  }
+
+  canvas.setPointerCapture(event.pointerId);
+}
+
+function handlePointerMove(event) {
+  if (!pointerControl.active) return;
+  pointerControl.x = pointerPosition(event).x;
+}
+
+function handlePointerEnd(event) {
+  pointerControl.active = false;
+  if (canvas.hasPointerCapture(event.pointerId)) {
+    canvas.releasePointerCapture(event.pointerId);
+  }
 }
 
 startButton.addEventListener("click", enterStudio);
 backButton.addEventListener("click", returnToIntroduction);
+window.addEventListener("keydown", handleKeyDown);
+window.addEventListener("keyup", handleKeyUp);
+window.addEventListener("blur", () => heldKeys.clear());
+canvas.addEventListener("pointerdown", handlePointerDown);
+canvas.addEventListener("pointermove", handlePointerMove);
+canvas.addEventListener("pointerup", handlePointerEnd);
+canvas.addEventListener("pointercancel", handlePointerEnd);
 reducedMotion.addEventListener("change", renderScene);
 
 if ("ResizeObserver" in window) {
