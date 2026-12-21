@@ -811,6 +811,7 @@ function handlePointerDown(event) {
       fireStrobe();
     } else {
       pointerControl.active = true;
+      canvas.setPointerCapture(event.pointerId);
     }
     return;
   }
