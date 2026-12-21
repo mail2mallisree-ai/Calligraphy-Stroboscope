@@ -119,6 +119,17 @@ function jumpPlayer() {
   player.platformIndex = -1;
 }
 
+function selectAimTarget(index) {
+  strobe.gearIndex = index;
+  const gearCenter = getGearCenter(gears[index]);
+  const shutterCenter = getShutterCenter(shutters[gears[index].shutterIndex]);
+  strobe.shutterAngle = Math.atan2(
+    gearCenter.y - shutterCenter.y,
+    gearCenter.x - shutterCenter.x
+  );
+  strobe.lastAlignment = "";
+}
+
 function getGearAngle(gear) {
   return gear.frozen ? gear.frozenAngle : elapsed * gear.speed + gear.phase;
 }
@@ -166,13 +177,7 @@ function setAimMode(enabled) {
   flashButton.disabled = !enabled;
 
   if (enabled) {
-    const gear = gears[strobe.gearIndex];
-    const gearCenter = getGearCenter(gear);
-    const shutterCenter = getShutterCenter(shutters[gear.shutterIndex]);
-    strobe.shutterAngle = Math.atan2(
-      gearCenter.y - shutterCenter.y,
-      gearCenter.x - shutterCenter.x
-    );
+    selectAimTarget(strobe.gearIndex);
     setStrobeStatus("Aim at a gear, then flash when its green gap faces the shutter.", "aim");
   } else {
     setStrobeStatus("Press F or Aim shutter to begin.", "");
@@ -192,11 +197,10 @@ function aimAtPointer(point) {
     }
   });
 
-  strobe.gearIndex = nearestGearIndex;
+  selectAimTarget(nearestGearIndex);
   const gear = gears[nearestGearIndex];
   const shutterCenter = getShutterCenter(shutters[gear.shutterIndex]);
   strobe.shutterAngle = Math.atan2(point.y - shutterCenter.y, point.x - shutterCenter.x);
-  strobe.lastAlignment = "";
 }
 
 function fireStrobe() {
@@ -267,8 +271,14 @@ function updateGearFreezes() {
 function updatePlayer(delta) {
   if (!player.initialized) return;
 
-  const leftPressed = heldKeys.has("arrowleft") || heldKeys.has("a");
-  const rightPressed = heldKeys.has("arrowright") || heldKeys.has("d");
+  const aimDirection = Number(heldKeys.has("arrowright")) - Number(heldKeys.has("arrowleft"));
+  if (strobe.aiming && aimDirection) {
+    strobe.shutterAngle += aimDirection * delta * 1.8;
+    strobe.lastAlignment = "";
+  }
+
+  const leftPressed = heldKeys.has("a") || (!strobe.aiming && heldKeys.has("arrowleft"));
+  const rightPressed = heldKeys.has("d") || (!strobe.aiming && heldKeys.has("arrowright"));
   let direction = Number(rightPressed) - Number(leftPressed);
 
   if (direction === 0 && pointerControl.active) {
