@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#e9d6ad">
+    <meta name="description" content="A quiet calligraphy studio for practicing expressive ink strokes.">
+    <title>Calligraphy Stroboscope — A little ink, a little light</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="game.js" defer></script>
+  </head>
+  <body>
+    <main class="studio">
+      <header class="studio-bar">
+        <a class="wordmark" href="./" aria-label="Calligraphy Stroboscope home">
+          <span class="wordmark-mark" aria-hidden="true">筆</span>
+          <span>THE INK ROOM</span>
+        </a>
+        <span class="studio-note"><span class="live-dot" aria-hidden="true"></span> A quiet place to practice</span>
+      </header>
+
+      <section class="game-frame" aria-labelledby="game-title">
+        <div class="paper-grain" aria-hidden="true"></div>
+        <canvas id="studio-canvas" aria-label="Decorative calligraphy ink strokes"></canvas>
+
+        <section class="welcome-screen" id="welcome-screen">
+          <p class="eyebrow"><span class="eyebrow-rule" aria-hidden="true"></span> A mindful drawing game</p>
+          <h1 id="game-title">Calligraphy<br><span>Stroboscope</span></h1>
+          <p class="intro-copy">Find your rhythm in the ink. Slow down, follow the gesture, and let each line become its own.</p>
+
+          <div class="welcome-divider" aria-hidden="true"><span>✳</span></div>
+
+          <div class="how-to">
+            <p class="section-label">YOUR FIRST STROKE</p>
+            <ol>
+              <li><span class="step-number">01</span><span>Settle in and take a breath.</span></li>
+              <li><span class="step-number">02</span><span>Press and drag across the paper.</span></li>
+              <li><span class="step-number">03</span><span>Lift to finish. Begin again whenever you like.</span></li>
+            </ol>
+          </div>
+
+          <button class="primary-button" id="start-button" type="button">
+            <span>Begin practice</span><span class="button-arrow" aria-hidden="true">↗</span>
+          </button>
+          <p class="keyboard-hint">MOUSE · TRACKPAD · TOUCH</p>
+        </section>
+
+        <section class="practice-screen" id="practice-screen" hidden aria-labelledby="practice-title">
+          <div class="practice-heading">
+            <p class="eyebrow"><span class="eyebrow-rule" aria-hidden="true"></span> Your practice space</p>
+            <h2 id="practice-title">Make a mark.<br><em>Make it yours.</em></h2>
+            <p>Press and move anywhere on the paper to draw.</p>
+          </div>
+          <div class="practice-footer">
+            <span class="practice-tip"><span aria-hidden="true">✳</span> There is no wrong way to begin.</span>
+            <div class="practice-actions">
+              <button class="text-button" id="clear-button" type="button">Clear paper</button>
+              <button class="text-button back-button" id="back-button" type="button">← Introduction</button>
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <footer class="studio-footer">
+        <span>TAKE YOUR TIME</span>
+        <span class="footer-flourish" aria-hidden="true">—　❋　—</span>
+        <span>LET THE INK FLOW</span>
+      </footer>
+    </main>
+  </body>
+</html>
