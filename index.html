@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#e9d6ad">
+    <meta name="description" content="A quiet calligraphy studio full of turning gears and shutters.">
+    <title>Calligraphy Stroboscope — The Ink Room</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="game.js" defer></script>
+  </head>
+  <body>
+    <main class="studio">
+      <header class="studio-bar">
+        <a class="wordmark" href="./" aria-label="Calligraphy Stroboscope home">
+          <span class="wordmark-mark" aria-hidden="true">筆</span>
+          <span>THE INK ROOM</span>
+        </a>
+        <span class="studio-note"><span class="live-dot" aria-hidden="true"></span> A quiet place to tinker</span>
+      </header>
+
+      <section class="game-frame" aria-label="Calligraphy Stroboscope game">
+        <canvas id="studio-canvas" aria-label="An animated parchment workshop with turning gears, shutter discs, platforms, and safe boarding gaps"></canvas>
+        <div class="paper-grain" aria-hidden="true"></div>
+        <section class="welcome-screen" id="welcome-screen" aria-labelledby="game-title">
+          <p class="eyebrow"><span class="eyebrow-rule" aria-hidden="true"></span> A little machine for the imagination</p>
+          <h1 id="game-title">Calligraphy<br><span>Stroboscope</span></h1>
+          <p class="intro-copy">A paper-built world of turning gears and shutter discs. Find the quiet openings between each moving part.</p>
+          <div class="welcome-divider" aria-hidden="true"><span>✳</span></div>
+          <ul class="feature-list" aria-label="Inside the studio">
+            <li><span class="feature-icon" aria-hidden="true">⚙</span><span>Hand-inked gears, turning at their own pace</span></li>
+            <li><span class="feature-icon gap-icon" aria-hidden="true">◌</span><span>Shutters with a softly marked safe gap</span></li>
+            <li><span class="feature-icon" aria-hidden="true">⌁</span><span>Little platforms tucked between the machinery</span></li>
+          </ul>
+          <button class="primary-button" id="start-button" type="button">
+            <span>Enter the studio</span><span class="button-arrow" aria-hidden="true">↗</span>
+          </button>
+          <p class="keyboard-hint">TAKE A MOMENT · WATCH THE MECHANISM</p>
+        </section>
+
+        <section class="studio-hud" id="studio-hud" hidden aria-label="Studio details">
+          <div class="hud-heading">
+            <span class="hud-index">STUDY NO. 01</span>
+            <h2>The turning room</h2>
+          </div>
+          <div class="hud-legend" aria-label="Scene legend">
+            <span><i class="legend-swatch gear-swatch" aria-hidden="true"></i> Turning gears</span>
+            <span><i class="legend-swatch gap-swatch" aria-hidden="true"></i> Safe boarding gap</span>
+            <button class="text-button" id="back-button" type="button">← Introduction</button>
+          </div>
+        </section>
+      </section>
+
+      <footer class="studio-footer">
+        <span>TAKE YOUR TIME</span>
+        <span class="footer-flourish" aria-hidden="true">—　❋　—</span>
+        <span>LET THE INK FLOW</span>
+      </footer>
+    </main>
+  </body>
+</html>
