@@ -286,7 +286,7 @@ function updatePlayer(delta) {
   const rightPressed = heldKeys.has("d") || (!strobe.aiming && heldKeys.has("arrowright"));
   let direction = Number(rightPressed) - Number(leftPressed);
 
-  if (direction === 0 && pointerControl.active) {
+  if (direction === 0 && pointerControl.active && !strobe.aiming) {
     const target = pointerControl.x - (player.x + player.width / 2);
     if (Math.abs(target) > player.width * 0.35) {
       direction = Math.sign(target);
