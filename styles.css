@@ -131,7 +131,11 @@ a {
   position: relative;
   width: min(470px, calc(100% - 42px));
   margin: 0 auto;
-  padding: 69px 0 56px;
+  padding: 42px 20px;
+  border: 1px solid rgba(126, 92, 58, 0.18);
+  background: rgba(243, 232, 205, 0.91);
+  box-shadow: 0 12px 34px rgba(80, 54, 30, 0.1), inset 0 0 24px rgba(255, 251, 235, 0.45);
+  backdrop-filter: blur(2px);
   text-align: center;
 }
 
@@ -388,8 +392,9 @@ h1 span {
   }
 
   .welcome-screen {
-    padding-top: 72px;
-    padding-bottom: 45px;
+    margin-top: 52px;
+    padding-top: 30px;
+    padding-bottom: 30px;
   }
 
   .intro-copy {
@@ -426,7 +431,8 @@ h1 span {
   }
 
   .welcome-screen {
-    padding-top: 65px;
+    margin-top: 35px;
+    padding: 24px 14px;
   }
 
   .feature-list {
@@ -450,8 +456,8 @@ h1 span {
   }
 
   .welcome-screen {
-    padding-top: 45px;
-    padding-bottom: 35px;
+    padding-top: 30px;
+    padding-bottom: 28px;
   }
 }
 

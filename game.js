@@ -27,7 +27,6 @@ const platforms = [
 let width = 0;
 let height = 0;
 let pixelRatio = 1;
-let animationFrame = 0;
 let lastFrameTime = 0;
 let elapsed = 0;
 
@@ -270,7 +269,7 @@ function animate(timestamp) {
   }
   lastFrameTime = timestamp;
   renderScene();
-  animationFrame = window.requestAnimationFrame(animate);
+  window.requestAnimationFrame(animate);
 }
 
 function enterStudio() {
@@ -287,7 +286,6 @@ function returnToIntroduction() {
 
 startButton.addEventListener("click", enterStudio);
 backButton.addEventListener("click", returnToIntroduction);
-window.addEventListener("resize", resizeCanvas);
 reducedMotion.addEventListener("change", renderScene);
 
 if ("ResizeObserver" in window) {
@@ -298,4 +296,4 @@ if ("ResizeObserver" in window) {
 }
 
 resizeCanvas();
-animationFrame = window.requestAnimationFrame(animate);
+window.requestAnimationFrame(animate);
