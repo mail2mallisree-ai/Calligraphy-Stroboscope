@@ -11,8 +11,10 @@ The animated studio features hand-drawn rotating gears, shutter discs with marke
 ## Controls
 
 - **Move:** Left/Right Arrow or A/D
-- **Jump:** Space, Up Arrow, or W
-- **Mouse:** Hold and drag to steer; click above the character to jump
-- **Touch:** Tap to jump and drag to steer
+- **Jump:** Space, Up Arrow, or W while not aiming
+- **Aim:** Press F or select **Aim shutter**, then move the cursor over a gear; use 1–3 to select a gear and Left/Right to fine-tune
+- **Flash:** Click the aimed gear or press Space; the shutter must point at it while its green gap faces the shutter
+- **Touch:** Drag across a gear to aim, then tap **Flash**
+- **Movement with a mouse:** Hold and drag to steer; click above the character to jump
 
-Land on the raised timber platforms to move through the studio. Falling off the page returns the character to the starting platform.
+Correct flashes hold the gear still for three seconds. Misses explain whether the aim or timing was off. Land on the raised timber platforms to move through the studio; falling off the page returns the character to the starting platform.
