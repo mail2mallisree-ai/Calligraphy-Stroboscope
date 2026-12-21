@@ -197,7 +197,9 @@ function aimAtPointer(point) {
     }
   });
 
-  selectAimTarget(nearestGearIndex);
+  if (strobe.gearIndex !== nearestGearIndex) {
+    selectAimTarget(nearestGearIndex);
+  }
   const gear = gears[nearestGearIndex];
   const shutterCenter = getShutterCenter(shutters[gear.shutterIndex]);
   strobe.shutterAngle = Math.atan2(point.y - shutterCenter.y, point.x - shutterCenter.x);
@@ -278,7 +280,6 @@ function updatePlayer(delta) {
   const aimDirection = Number(heldKeys.has("arrowright")) - Number(heldKeys.has("arrowleft"));
   if (strobe.aiming && aimDirection) {
     strobe.shutterAngle += aimDirection * delta * 1.8;
-    strobe.lastAlignment = "";
   }
 
   const leftPressed = heldKeys.has("a") || (!strobe.aiming && heldKeys.has("arrowleft"));
