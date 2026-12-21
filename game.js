@@ -32,6 +32,7 @@ let height = 0;
 let pixelRatio = 1;
 let lastFrameTime = 0;
 let elapsed = 0;
+let gameTime = 0;
 const heldKeys = new Set();
 const pointerControl = { active: false, x: 0 };
 const strobe = {
@@ -206,11 +207,13 @@ function fireStrobe() {
   const successful = alignment.aimAligned && alignment.gapAligned;
   const now = performance.now();
   strobe.flashStartedAt = now;
+  strobe.lastAlignment = "";
 
   if (successful) {
+    const frozenAngle = getGearAngle(gear);
+    gear.frozenAngle = frozenAngle;
     gear.frozen = true;
-    gear.frozenAngle = getGearAngle(gear);
-    gear.freezeUntil = elapsed + 3;
+    gear.freezeUntil = gameTime + 3;
     strobe.feedback = {
       type: "success",
       text: `GEAR ${gear.label} FROZEN`,
@@ -235,6 +238,7 @@ function fireStrobe() {
 
 function updateStrobeStatus() {
   if (!strobe.aiming) return;
+  if (strobe.feedback && performance.now() - strobe.feedback.startedAt < 1800) return;
 
   const alignment = getStrobeAlignment();
   const state = !alignment.aimAligned ? "aim" : alignment.gapAligned ? "ready" : "wait";
@@ -253,7 +257,7 @@ function updateStrobeStatus() {
 
 function updateGearFreezes() {
   for (const gear of gears) {
-    if (gear.frozen && elapsed >= gear.freezeUntil) {
+    if (gear.frozen && gameTime >= gear.freezeUntil) {
       gear.phase = gear.frozenAngle - elapsed * gear.speed;
       gear.frozen = false;
     }
@@ -489,7 +493,9 @@ function drawPlayer() {
   if (!player.initialized) return;
 
   const { x, y, width: playerWidth, height: playerHeight } = player;
-  const walkCycle = player.grounded && player.velocityX !== 0 ? Math.sin(elapsed * 12) : 0;
+  const walkCycle = player.grounded && player.velocityX !== 0 && !reducedMotion.matches
+    ? Math.sin(elapsed * 12)
+    : 0;
   const direction = player.facing;
 
   context.save();
@@ -563,7 +569,7 @@ function drawPlayer() {
 }
 
 function drawGearTarget(gear, index) {
-  if (index !== strobe.gearIndex && !gear.frozen) return;
+  if ((!strobe.aiming || index !== strobe.gearIndex) && !gear.frozen) return;
 
   const center = getGearCenter(gear);
   const radius = Math.min(width, height) * gear.radius;
@@ -634,6 +640,7 @@ function drawStrobeEffects() {
   const gear = gears[strobe.feedback.gearIndex];
   const center = getGearCenter(gear);
   const radius = Math.min(width, height) * gear.radius;
+  context.font = "600 10px Arial";
   const labelWidth = context.measureText(strobe.feedback.text).width + 18;
   const labelX = Math.max(labelWidth / 2 + 8, Math.min(width - labelWidth / 2 - 8, center.x));
   const labelY = Math.max(28, center.y - radius * 1.58);
@@ -644,7 +651,6 @@ function drawStrobeEffects() {
   context.strokeStyle = strobe.feedback.type === "success" ? "#637b57" : "#a04e34";
   context.lineWidth = 3;
   context.stroke();
-  context.font = "600 10px Arial";
   context.textAlign = "center";
   context.textBaseline = "middle";
   context.fillStyle = strobe.feedback.type === "success" ? "rgba(74, 99, 62, 0.94)" : "rgba(142, 65, 46, 0.94)";
@@ -697,7 +703,9 @@ function renderScene() {
   for (const [index, shutter] of shutters.entries()) {
     const radius = unit * shutter.radius;
     const aimedAtShutter = strobe.aiming && gears[strobe.gearIndex].shutterIndex === index;
-    const angle = aimedAtShutter ? strobe.shutterAngle : elapsed * shutter.speed + shutter.phase;
+    const angle = aimedAtShutter
+      ? strobe.shutterAngle
+      : reducedMotion.matches ? shutter.phase : elapsed * shutter.speed + shutter.phase;
     drawShutter(width * shutter.x, height * shutter.y, radius, angle, shutter.label);
   }
 
@@ -711,9 +719,12 @@ function renderScene() {
 function animate(timestamp) {
   if (lastFrameTime) {
     const delta = Math.min((timestamp - lastFrameTime) / 1000, 0.05);
-    elapsed += reducedMotion.matches ? 0 : delta;
+    gameTime += delta;
+    if (!reducedMotion.matches) elapsed += delta;
+    updateGearFreezes();
     if (!studioHud.hidden) {
       updatePlayer(delta);
+      updateStrobeStatus();
     }
   }
   lastFrameTime = timestamp;
