@@ -245,12 +245,16 @@ function updateStrobeStatus() {
   if (strobe.feedback && performance.now() - strobe.feedback.startedAt < 1800) return;
 
   const alignment = getStrobeAlignment();
-  const state = !alignment.aimAligned ? "aim" : alignment.gapAligned ? "ready" : "wait";
+  const gear = gears[strobe.gearIndex];
+  const state = gear.frozen
+    ? "frozen"
+    : !alignment.aimAligned ? "aim" : alignment.gapAligned ? "ready" : "wait";
   if (state === strobe.lastAlignment) return;
   strobe.lastAlignment = state;
 
-  const gear = gears[strobe.gearIndex];
-  if (state === "ready") {
+  if (state === "frozen") {
+    setStrobeStatus(`Gear ${gear.label} is held still. Aim at another gear or wait for it to turn again.`, "success");
+  } else if (state === "ready") {
     setStrobeStatus(`Aligned with gear ${gear.label} — flash now!`, "ready");
   } else if (state === "wait") {
     setStrobeStatus(`Shutter aligned with gear ${gear.label} — wait for its green gap.`, "wait");
@@ -764,7 +768,8 @@ function handleKeyDown(event) {
   const key = event.key.toLowerCase();
   const movementKeys = ["arrowleft", "arrowright", "a", "d"];
   const jumpKeys = [" ", "arrowup", "w"];
-  if (movementKeys.includes(key) || jumpKeys.includes(key) || key === "f" || key === "escape") {
+  const targetKeys = ["1", "2", "3"];
+  if (movementKeys.includes(key) || jumpKeys.includes(key) || targetKeys.includes(key) || key === "f" || key === "escape") {
     event.preventDefault();
   }
 
@@ -772,6 +777,8 @@ function handleKeyDown(event) {
     setAimMode(!strobe.aiming);
   } else if (key === "escape" && strobe.aiming) {
     setAimMode(false);
+  } else if (strobe.aiming && targetKeys.includes(key) && !event.repeat) {
+    selectAimTarget(Number(key) - 1);
   } else if (movementKeys.includes(key)) {
     heldKeys.add(key);
   } else if (jumpKeys.includes(key) && !event.repeat) {
@@ -799,7 +806,11 @@ function handlePointerDown(event) {
   const point = pointerPosition(event);
   if (strobe.aiming) {
     aimAtPointer(point);
-    fireStrobe();
+    if (event.pointerType !== "touch") {
+      fireStrobe();
+    } else {
+      pointerControl.active = true;
+    }
     return;
   }
 
