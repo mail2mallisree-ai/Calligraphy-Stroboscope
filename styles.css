@@ -360,6 +360,71 @@ h1 span {
   border-color: #9c4d34;
 }
 
+.strobe-button {
+  display: inline-flex;
+  min-height: 31px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px;
+  border: 1px solid rgba(112, 75, 53, 0.42);
+  border-radius: 2px;
+  background: rgba(245, 235, 213, 0.9);
+  color: #654936;
+  cursor: pointer;
+  font-size: 10px;
+}
+
+.strobe-button:hover:not(:disabled),
+.strobe-button[aria-pressed="true"] {
+  border-color: #728367;
+  background: #e6e8d7;
+  color: #4e6046;
+}
+
+.strobe-button:focus-visible {
+  outline: 2px solid #4f3928;
+  outline-offset: 3px;
+}
+
+.strobe-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+.strobe-button kbd {
+  padding: 2px 4px;
+  border: 1px solid rgba(112, 75, 53, 0.24);
+  border-radius: 2px;
+  background: rgba(255, 252, 238, 0.7);
+  font-family: Arial, sans-serif;
+  font-size: 8px;
+}
+
+.strobe-status {
+  position: absolute;
+  right: 20px;
+  bottom: 34px;
+  left: 20px;
+  margin: 0;
+  color: #705b43;
+  font-family: Arial, sans-serif;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  pointer-events: none;
+  text-align: center;
+  text-shadow: 0 1px 3px #f4e8cc, 0 0 8px #f4e8cc;
+}
+
+.strobe-status[data-state="ready"],
+.strobe-status[data-state="success"] {
+  color: #506747;
+}
+
+.strobe-status[data-state="miss"] {
+  color: #984b35;
+}
+
 .game-frame:focus-visible {
   outline: 2px solid #704b35;
   outline-offset: 4px;
@@ -450,6 +515,18 @@ h1 span {
     bottom: 12px;
     left: 14px;
     font-size: 9px;
+  }
+
+  .strobe-status {
+    right: 14px;
+    bottom: 39px;
+    left: 14px;
+    font-size: 9px;
+  }
+
+  .strobe-button {
+    min-height: 29px;
+    padding: 0 8px;
   }
 
   .studio-footer {

@@ -25,11 +25,11 @@
         <section class="welcome-screen" id="welcome-screen" aria-labelledby="game-title">
           <p class="eyebrow"><span class="eyebrow-rule" aria-hidden="true"></span> A little machine for the imagination</p>
           <h1 id="game-title">Calligraphy<br><span>Stroboscope</span></h1>
-          <p class="intro-copy">A paper-built world of turning gears and shutter discs. Find the quiet openings between each moving part.</p>
+          <p class="intro-copy">Aim a shutter at a turning gear, then flash when its green gap lines up. Catch the rhythm to hold the mechanism still.</p>
           <div class="welcome-divider" aria-hidden="true"><span>✳</span></div>
           <ul class="feature-list" aria-label="Inside the studio">
             <li><span class="feature-icon" aria-hidden="true">⚙</span><span>Hand-inked gears, turning at their own pace</span></li>
-            <li><span class="feature-icon gap-icon" aria-hidden="true">◌</span><span>Shutters with a softly marked safe gap</span></li>
+            <li><span class="feature-icon gap-icon" aria-hidden="true">◌</span><span>Aim a shutter and flash in time with the gear</span></li>
             <li><span class="feature-icon" aria-hidden="true">⌁</span><span>Little platforms tucked between the machinery</span></li>
           </ul>
           <button class="primary-button" id="start-button" type="button">
@@ -46,9 +46,12 @@
           <div class="hud-legend" aria-label="Scene legend">
             <span><i class="legend-swatch gear-swatch" aria-hidden="true"></i> Turning gears</span>
             <span><i class="legend-swatch gap-swatch" aria-hidden="true"></i> Safe boarding gap</span>
+            <button class="strobe-button" id="aim-button" type="button" aria-pressed="false">Aim shutter <kbd>F</kbd></button>
+            <button class="strobe-button flash-button" id="flash-button" type="button" disabled>Flash <kbd>Space</kbd></button>
             <button class="text-button" id="back-button" type="button">← Introduction</button>
           </div>
-          <p class="control-hint">ARROWS / A D move <span>·</span> SPACE / ↑ jump <span>·</span> Hold mouse to steer; click above to jump <span>·</span> Touch: tap to jump, drag to steer</p>
+          <p class="strobe-status" id="strobe-status" aria-live="polite">Press F or Aim shutter to begin.</p>
+          <p class="control-hint">ARROWS / A D move <span>·</span> SPACE / ↑ jump <span>·</span> Aim: move cursor to a gear, then click or press Space to flash</p>
         </section>
       </section>
 
