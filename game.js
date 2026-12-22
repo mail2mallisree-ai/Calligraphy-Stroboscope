@@ -156,6 +156,9 @@ function getPlatformBounds() {
 
 function getActiveGearIndex() {
   if (activeLevel === 2) {
+    if (gears[strobe.gearIndex] && !gears[strobe.gearIndex].frozen) {
+      return strobe.gearIndex;
+    }
     const nextGear = gears.findIndex((gear) => !gear.frozen);
     return nextGear === -1 ? gears.length - 1 : nextGear;
   }
@@ -400,7 +403,14 @@ function getMachineSpeed() {
 }
 
 function selectAimTarget(index) {
-  index = Math.max(0, Math.min(getActiveGearIndex(), index));
+  if (activeLevel === 2) {
+    if (!gears[index] || gears[index].frozen) {
+      index = gears.findIndex((gear) => !gear.frozen);
+    }
+    if (index < 0) return;
+  } else {
+    index = Math.max(0, Math.min(getActiveGearIndex(), index));
+  }
   strobe.gearIndex = index;
   const gearCenter = getGearCenter(gears[index]);
   const shutterCenter = getShutterCenter(shutters[gears[index].shutterIndex]);
@@ -481,8 +491,22 @@ function setAimMode(enabled) {
 }
 
 function aimAtPointer(point) {
-  const gear = gears[getActiveGearIndex()];
-  strobe.gearIndex = getActiveGearIndex();
+  let targetIndex = getActiveGearIndex();
+  if (activeLevel === 2) {
+    let nearestDistance = Infinity;
+    gears.forEach((gear, index) => {
+      if (gear.frozen) return;
+      const center = getGearCenter(gear);
+      const distance = Math.hypot(center.x - point.x, center.y - point.y);
+      if (distance < nearestDistance) {
+        nearestDistance = distance;
+        targetIndex = index;
+      }
+    });
+    selectAimTarget(targetIndex);
+  }
+  const gear = gears[targetIndex];
+  strobe.gearIndex = targetIndex;
   const shutterCenter = getShutterCenter(shutters[gear.shutterIndex]);
   strobe.shutterAngle = Math.atan2(point.y - shutterCenter.y, point.x - shutterCenter.x);
 }
