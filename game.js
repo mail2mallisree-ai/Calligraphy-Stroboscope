@@ -49,8 +49,8 @@ const levelDefinitions = {
     title: "The split-lane room",
     spawnX: 0.08,
     gears: [
-      { x: 0.27, y: 0.49, radius: 0.095, teeth: 12, speed: 2.15, phase: 0.5, label: "01", shutterIndex: 0, requiredFriction: "high", timingTolerance: 0.11 },
-      { x: 0.73, y: 0.49, radius: 0.095, teeth: 12, speed: -2.35, phase: 2.2, label: "02", shutterIndex: 1, requiredFriction: "zero", timingTolerance: 0.11 }
+      { x: 0.27, y: 0.49, radius: 0.095, teeth: 12, speed: 2, phase: 0.5, label: "01", shutterIndex: 0, requiredFriction: "high", timingTolerance: 0.16 },
+      { x: 0.73, y: 0.49, radius: 0.095, teeth: 12, speed: -0.9, phase: 2.2, label: "02", shutterIndex: 1, requiredFriction: "zero", timingTolerance: 0.16 }
     ],
     shutters: [
       { x: 0.12, y: 0.24, radius: 0.075, speed: 0.8, phase: 0.4, label: "A" },
@@ -201,7 +201,7 @@ function getCollisionPlatforms() {
 
 function loadLevel(level) {
   const definition = levelDefinitions[level];
-  if (!definition) return;
+  if (!definition) throw new RangeError(`Unknown level: ${level}`);
 
   activeLevel = level;
   gears = definition.gears.map((gear) => ({ ...gear }));
@@ -222,9 +222,9 @@ function resetPlayer() {
   player.width = Math.max(20, Math.min(32, unit * 0.044));
   player.height = Math.max(30, Math.min(48, unit * 0.076));
   player.x = width * levelDefinitions[activeLevel].spawnX;
-  const floor = getPlatformBounds().find((platform) =>
-    player.x + player.width > platform.x && player.x < platform.x + platform.width
-  ) || getPlatformBounds()[platforms.length - 1];
+  const floor = getPlatformBounds()
+    .filter((platform) => player.x + player.width > platform.x && player.x < platform.x + platform.width)
+    .sort((first, second) => second.y - first.y)[0] || getPlatformBounds()[platforms.length - 1];
   player.y = floor.y - player.height;
   player.velocityX = 0;
   player.velocityY = 0;
@@ -244,6 +244,7 @@ function resetTutorial() {
   tutorialPhase = "align-first";
   levelTwoPhase = "freeze-gears";
   machineElapsed = 0;
+  gameTime = 0;
   hazardMessageUntil = 0;
   strobe.aiming = false;
   strobe.gearIndex = 0;
@@ -264,7 +265,10 @@ function resetTutorial() {
   selectAimTarget(0);
   resetPlayer();
   updateTutorialPanel();
-  setStrobeStatus("Aim the shutter at Gear 01.", "aim");
+  setStrobeStatus(
+    activeLevel === 1 ? "Aim the shutter at Gear 01." : "Use High friction to line up Gear 01.",
+    "aim"
+  );
 }
 
 function updateTutorialPanel() {
@@ -1137,7 +1141,7 @@ function renderScene() {
   }
 
   const unit = Math.min(width, height);
-  const lastVisibleGear = getActiveGearIndex();
+  const lastVisibleGear = activeLevel === 2 ? gears.length - 1 : getActiveGearIndex();
   for (const [index, gear] of gears.entries()) {
     if (index > lastVisibleGear) continue;
     const radius = unit * gear.radius;
@@ -1181,7 +1185,8 @@ function animate(timestamp) {
   window.requestAnimationFrame(animate);
 }
 
-function enterStudio() {
+function enterStudio(level = 1) {
+  loadLevel(level);
   welcomeScreen.hidden = true;
   studioHud.hidden = false;
   resetTutorial();
@@ -1200,7 +1205,7 @@ function returnToIntroduction() {
 
 function handleKeyDown(event) {
   if (studioHud.hidden) return;
-  if (tutorialPhase === "complete") {
+  if (tutorialPhase === "complete" || levelTwoPhase === "complete") {
     if (event.key === "Escape") returnToIntroduction();
     return;
   }
@@ -1285,10 +1290,10 @@ function handlePointerEnd(event) {
   }
 }
 
-startButton.addEventListener("click", enterStudio);
+startButton.addEventListener("click", () => enterStudio(1));
+startLevelTwoButton.addEventListener("click", () => enterStudio(2));
 replayLevelButton.addEventListener("click", () => {
-  resetTutorial();
-  gameFrame.focus();
+  enterStudio(activeLevel);
 });
 backButton.addEventListener("click", returnToIntroduction);
 frictionToggle.addEventListener("click", toggleFrictionMode);
@@ -1310,5 +1315,6 @@ if ("ResizeObserver" in window) {
   window.addEventListener("resize", resizeCanvas);
 }
 
+loadLevel(1);
 resizeCanvas();
 window.requestAnimationFrame(animate);

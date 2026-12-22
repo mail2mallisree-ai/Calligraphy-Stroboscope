@@ -209,6 +209,66 @@ h1 span {
   content: "";
 }
 
+.level-select {
+  display: grid;
+  width: min(335px, 100%);
+  gap: 10px;
+  margin: 0 auto;
+}
+
+.level-button {
+  width: 100%;
+  min-height: 57px;
+  margin-top: 0;
+  text-align: left;
+}
+
+.level-button > span:first-child {
+  display: grid;
+  gap: 3px;
+}
+
+.level-button strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.level-button small {
+  color: inherit;
+  font-family: Arial, sans-serif;
+  font-size: 9px;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  opacity: 0.82;
+}
+
+.secondary-button {
+  display: inline-flex;
+  min-height: 57px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 0 17px 0 21px;
+  border: 1px solid rgba(112, 75, 53, 0.55);
+  border-radius: 2px;
+  background: rgba(245, 235, 213, 0.68);
+  box-shadow: 0 3px 8px rgba(106, 75, 45, 0.08);
+  color: #694b36;
+  cursor: pointer;
+  text-align: left;
+  transition: background 160ms ease, transform 160ms ease;
+}
+
+.secondary-button:hover {
+  transform: translateY(-1px);
+  background: rgba(250, 242, 222, 0.96);
+}
+
+.secondary-button:focus-visible {
+  outline: 2px solid #4f3928;
+  outline-offset: 4px;
+}
+
 .feature-list {
   display: grid;
   width: fit-content;
@@ -371,6 +431,16 @@ h1 span {
 .gap-swatch {
   border-color: var(--safe);
   background: #b7bf9c;
+}
+
+.hazard-legend {
+  color: #744347;
+}
+
+.hazard-swatch {
+  border-color: #704043;
+  background: #704043;
+  box-shadow: 0 0 0 2px rgba(112, 64, 67, 0.14);
 }
 
 .text-button {
