@@ -16,21 +16,55 @@ const levelComplete = document.querySelector("#level-complete");
 const replayLevelButton = document.querySelector("#replay-level");
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-const gears = [
-  { x: 0.3, y: 0.59, radius: 0.105, teeth: 12, speed: 1.45, phase: 0.45, label: "01", shutterIndex: 0 },
-  { x: 0.57, y: 0.47, radius: 0.12, teeth: 14, speed: -1.8, phase: 2.3, label: "02", shutterIndex: 1 }
-];
-const shutters = [
-  { x: 0.43, y: 0.3, radius: 0.075, speed: 0.55, phase: 0.4, label: "A" },
-  { x: 0.76, y: 0.31, radius: 0.09, speed: -0.7, phase: 2.1, label: "B" }
-];
-const platforms = [
-  { x: 0.06, y: 0.68, width: 0.2 },
-  { x: 0.38, y: 0.55, width: 0.2 },
-  { x: 0.7, y: 0.69, width: 0.24 },
-  { x: 0.56, y: 0.34, width: 0.2 },
-  { x: 0.02, y: 0.86, width: 0.96 }
-];
+const levelDefinitions = {
+  1: {
+    title: "The training room",
+    spawnX: 0.09,
+    gears: [
+      { x: 0.3, y: 0.59, radius: 0.105, teeth: 12, speed: 1.45, phase: 0.45, label: "01", shutterIndex: 0 },
+      { x: 0.57, y: 0.47, radius: 0.12, teeth: 14, speed: -1.8, phase: 2.3, label: "02", shutterIndex: 1 }
+    ],
+    shutters: [
+      { x: 0.43, y: 0.3, radius: 0.075, speed: 0.55, phase: 0.4, label: "A" },
+      { x: 0.76, y: 0.31, radius: 0.09, speed: -0.7, phase: 2.1, label: "B" }
+    ],
+    platforms: [
+      { x: 0.06, y: 0.68, width: 0.2 },
+      { x: 0.38, y: 0.55, width: 0.2 },
+      { x: 0.7, y: 0.69, width: 0.24 },
+      { x: 0.56, y: 0.34, width: 0.2 },
+      { x: 0.02, y: 0.86, width: 0.96 }
+    ],
+    spills: []
+  },
+  2: {
+    title: "The split-lane room",
+    spawnX: 0.08,
+    gears: [
+      { x: 0.27, y: 0.49, radius: 0.095, teeth: 12, speed: 2.15, phase: 0.5, label: "01", shutterIndex: 0, requiredFriction: "high", timingTolerance: 0.11 },
+      { x: 0.73, y: 0.49, radius: 0.095, teeth: 12, speed: -2.35, phase: 2.2, label: "02", shutterIndex: 1, requiredFriction: "zero", timingTolerance: 0.11 }
+    ],
+    shutters: [
+      { x: 0.12, y: 0.24, radius: 0.075, speed: 0.8, phase: 0.4, label: "A" },
+      { x: 0.88, y: 0.24, radius: 0.075, speed: -0.9, phase: 2.1, label: "B" }
+    ],
+    platforms: [
+      { x: 0.04, y: 0.65, width: 0.38 },
+      { x: 0.58, y: 0.65, width: 0.38 },
+      { x: 0.02, y: 0.87, width: 0.43 },
+      { x: 0.55, y: 0.87, width: 0.43 }
+    ],
+    spills: [
+      { xStart: 0.12, xEnd: 0.38, y: 0.65, width: 0.1, period: 5.2, activeFraction: 0.58, phase: 0.4 },
+      { xStart: 0.62, xEnd: 0.88, y: 0.65, width: 0.1, period: 5.2, activeFraction: 0.58, phase: 3.0 }
+    ]
+  }
+};
+
+let gears = [];
+let shutters = [];
+let platforms = [];
+let inkSpills = [];
 
 let width = 0;
 let height = 0;
@@ -40,7 +74,10 @@ let elapsed = 0;
 let gameTime = 0;
 let machineElapsed = 0;
 let frictionMode = "high";
+let activeLevel = 1;
 let tutorialPhase = "align-first";
+let levelTwoPhase = "freeze-gears";
+const boardedGears = new Set();
 const heldKeys = new Set();
 const pointerControl = { active: false, x: 0 };
 const strobe = {
