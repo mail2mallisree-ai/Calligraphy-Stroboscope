@@ -483,7 +483,7 @@ h1 span {
   position: absolute;
   z-index: 2;
   right: 170px;
-  bottom: 16px;
+  bottom: 34px;
   left: 170px;
   margin: 0;
   color: #705b43;
@@ -540,6 +540,7 @@ h1 span {
   justify-items: center;
   padding: 24px;
   background: rgba(53, 38, 27, 0.35);
+  pointer-events: auto;
   text-align: center;
 }
 

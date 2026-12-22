@@ -220,6 +220,9 @@ function updateTutorialPanel() {
 
 function setTutorialPhase(phase) {
   tutorialPhase = phase;
+  if (phase === "align-second") {
+    gears[1].phase = 2.3 - machineElapsed * gears[1].speed;
+  }
   updateTutorialPanel();
 
   const canAim = phase === "align-first" || phase === "align-second";
@@ -331,10 +334,11 @@ function setAimMode(enabled) {
 
   if (enabled) {
     selectAimTarget(getActiveGearIndex());
+    strobe.shutterAngle += Math.PI / 4;
     setStrobeStatus(
       tutorialPhase === "align-first"
-        ? "Point shutter A at Gear 01. Wait for the green gap."
-        : "Point shutter B at Gear 02. Wait for the green gap.",
+        ? "Aim shutter A at Gear 01, then wait for its green gap."
+        : "Aim shutter B at Gear 02, then wait for its green gap.",
       "aim"
     );
   } else {
