@@ -341,25 +341,6 @@ function setTutorialPhase(phase) {
     setAimMode(false);
   }
 
-  function completeCurrentLevel() {
-    if (activeLevel === 1) {
-      setTutorialPhase("complete");
-      completeEyebrow.innerHTML = '<span class="eyebrow-rule" aria-hidden="true"></span> Lesson complete';
-      completeTitle.innerHTML = "A steady hand.<br><em>A safe passage.</em>";
-      completeMessage.textContent = "You aligned both shutters and boarded each frozen gear. Level 1 is complete.";
-    } else {
-      levelTwoPhase = "complete";
-      updateTutorialPanel();
-      aimButton.disabled = true;
-      setStrobeStatus("Both split lanes are clear. Level 2 complete!", "success");
-      completeEyebrow.innerHTML = '<span class="eyebrow-rule" aria-hidden="true"></span> Challenge complete';
-      completeTitle.innerHTML = "Two lanes.<br><em>One steady rhythm.</em>";
-      completeMessage.textContent = "You switched friction, timed both shutters, avoided the cycling spills, and boarded both safe gaps. Level 2 is complete.";
-      levelComplete.hidden = false;
-      replayLevelButton.focus();
-    }
-  }
-
   if (canAim) {
     selectAimTarget(getActiveGearIndex());
     setStrobeStatus(
@@ -371,6 +352,25 @@ function setTutorialPhase(phase) {
   } else if (phase === "board-second") {
     setStrobeStatus("Gear 02 is frozen. Land on its green gap to finish Level 1.", "success");
   } else if (phase === "complete") {
+    levelComplete.hidden = false;
+    replayLevelButton.focus();
+  }
+}
+
+function completeCurrentLevel() {
+  if (activeLevel === 1) {
+    setTutorialPhase("complete");
+    completeEyebrow.innerHTML = '<span class="eyebrow-rule" aria-hidden="true"></span> Lesson complete';
+    completeTitle.innerHTML = "A steady hand.<br><em>A safe passage.</em>";
+    completeMessage.textContent = "You aligned both shutters and boarded each frozen gear. Level 1 is complete.";
+  } else {
+    levelTwoPhase = "complete";
+    updateTutorialPanel();
+    aimButton.disabled = true;
+    setStrobeStatus("Both split lanes are clear. Level 2 complete!", "success");
+    completeEyebrow.innerHTML = '<span class="eyebrow-rule" aria-hidden="true"></span> Challenge complete';
+    completeTitle.innerHTML = "Two lanes.<br><em>One steady rhythm.</em>";
+    completeMessage.textContent = "You switched friction, timed both shutters, avoided the cycling spills, and boarded both safe gaps. Level 2 is complete.";
     levelComplete.hidden = false;
     replayLevelButton.focus();
   }
