@@ -168,6 +168,7 @@ function resetTutorial() {
   }
 
   tutorialPhase = "align-first";
+  machineElapsed = 0;
   strobe.aiming = false;
   strobe.gearIndex = 0;
   strobe.feedback = null;
