@@ -21,7 +21,7 @@ const gears = [
   { x: 0.57, y: 0.47, radius: 0.12, teeth: 14, speed: -1.8, phase: 2.3, label: "02", shutterIndex: 1 }
 ];
 const shutters = [
-  { x: 0.16, y: 0.36, radius: 0.075, speed: 0.55, phase: 0.4, label: "A" },
+  { x: 0.43, y: 0.3, radius: 0.075, speed: 0.55, phase: 0.4, label: "A" },
   { x: 0.76, y: 0.31, radius: 0.09, speed: -0.7, phase: 2.1, label: "B" }
 ];
 const platforms = [
@@ -268,6 +268,7 @@ function getMachineSpeed() {
 }
 
 function selectAimTarget(index) {
+  index = Math.max(0, Math.min(getActiveGearIndex(), index));
   strobe.gearIndex = index;
   const gearCenter = getGearCenter(gears[index]);
   const shutterCenter = getShutterCenter(shutters[gears[index].shutterIndex]);
@@ -964,7 +965,7 @@ function handleKeyDown(event) {
   if (event.target instanceof HTMLButtonElement && key !== "e") return;
   const movementKeys = ["arrowleft", "arrowright", "a", "d"];
   const jumpKeys = [" ", "arrowup", "w"];
-  const targetKeys = ["1", "2", "3"];
+  const targetKeys = ["1", "2"];
   if (movementKeys.includes(key) || jumpKeys.includes(key) || targetKeys.includes(key) || key === "e" || key === "f" || key === "escape") {
     event.preventDefault();
   }
