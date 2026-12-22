@@ -402,9 +402,10 @@ h1 span {
 
 .strobe-status {
   position: absolute;
-  right: 20px;
-  bottom: 34px;
-  left: 20px;
+  z-index: 2;
+  right: 170px;
+  bottom: 16px;
+  left: 170px;
   margin: 0;
   color: #705b43;
   font-family: Arial, sans-serif;
@@ -438,7 +439,7 @@ h1 span {
   margin: 0;
   color: #705b43;
   font-family: Arial, sans-serif;
-  font-size: 8px;
+  font-size: 9px;
   letter-spacing: 0.04em;
   line-height: 1.45;
   pointer-events: none;
@@ -520,9 +521,9 @@ h1 span {
 
   .strobe-status {
     right: 14px;
-    bottom: 49px;
+    bottom: 47px;
     left: 14px;
-    font-size: 9px;
+    font-size: 10px;
   }
 
   .strobe-button {
