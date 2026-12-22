@@ -360,6 +360,57 @@ h1 span {
   border-color: #9c4d34;
 }
 
+.friction-button {
+  display: inline-flex;
+  min-height: 31px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 9px;
+  border: 1px solid rgba(112, 75, 53, 0.42);
+  border-radius: 2px;
+  background: rgba(245, 235, 213, 0.9);
+  color: #654936;
+  cursor: pointer;
+  font-family: Arial, sans-serif;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+}
+
+.friction-button:hover,
+.friction-button[aria-pressed="true"] {
+  border-color: #728367;
+  background: #e6e8d7;
+  color: #4e6046;
+}
+
+.friction-button:focus-visible {
+  outline: 2px solid #4f3928;
+  outline-offset: 3px;
+}
+
+.friction-button kbd {
+  padding: 2px 4px;
+  border: 1px solid rgba(112, 75, 53, 0.24);
+  border-radius: 2px;
+  background: rgba(255, 252, 238, 0.7);
+  font-family: Arial, sans-serif;
+  font-size: 8px;
+}
+
+.friction-indicator {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #a45b3a;
+  box-shadow: 0 0 0 2px rgba(164, 91, 58, 0.16);
+}
+
+.friction-button[aria-pressed="true"] .friction-indicator {
+  background: #738267;
+  box-shadow: 0 0 0 2px rgba(115, 130, 103, 0.2);
+}
+
 .strobe-button {
   display: inline-flex;
   min-height: 31px;
@@ -529,6 +580,10 @@ h1 span {
   .strobe-button {
     min-height: 29px;
     padding: 0 8px;
+  }
+
+  .friction-button {
+    min-height: 29px;
   }
 
   .studio-footer {

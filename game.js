@@ -8,6 +8,8 @@ const backButton = document.querySelector("#back-button");
 const aimButton = document.querySelector("#aim-button");
 const flashButton = document.querySelector("#flash-button");
 const strobeStatus = document.querySelector("#strobe-status");
+const frictionToggle = document.querySelector("#friction-toggle");
+const frictionModeLabel = document.querySelector("#friction-mode");
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 const gears = [
@@ -33,6 +35,8 @@ let pixelRatio = 1;
 let lastFrameTime = 0;
 let elapsed = 0;
 let gameTime = 0;
+let machineElapsed = 0;
+let frictionMode = "high";
 const heldKeys = new Set();
 const pointerControl = { active: false, x: 0 };
 const strobe = {
@@ -119,6 +123,21 @@ function jumpPlayer() {
   player.platformIndex = -1;
 }
 
+function toggleFrictionMode() {
+  frictionMode = frictionMode === "high" ? "zero" : "high";
+  const isZeroFriction = frictionMode === "zero";
+  frictionModeLabel.textContent = isZeroFriction ? "ZERO FRICTION" : "HIGH FRICTION";
+  frictionToggle.setAttribute("aria-pressed", String(isZeroFriction));
+  frictionToggle.setAttribute(
+    "aria-label",
+    `Room friction: ${isZeroFriction ? "Zero" : "High"}. Press E to switch.`
+  );
+}
+
+function getMachineSpeed() {
+  return frictionMode === "high" ? 0.48 : 1.55;
+}
+
 function selectAimTarget(index) {
   strobe.gearIndex = index;
   const gearCenter = getGearCenter(gears[index]);
@@ -131,7 +150,7 @@ function selectAimTarget(index) {
 }
 
 function getGearAngle(gear) {
-  return gear.frozen ? gear.frozenAngle : elapsed * gear.speed + gear.phase;
+  return gear.frozen ? gear.frozenAngle : machineElapsed * gear.speed + gear.phase;
 }
 
 function getGearCenter(gear) {
@@ -268,7 +287,7 @@ function updateStrobeStatus() {
 function updateGearFreezes() {
   for (const gear of gears) {
     if (gear.frozen && gameTime >= gear.freezeUntil) {
-      gear.phase = gear.frozenAngle - elapsed * gear.speed;
+      gear.phase = gear.frozenAngle - machineElapsed * gear.speed;
       gear.frozen = false;
     }
   }
@@ -294,9 +313,25 @@ function updatePlayer(delta) {
   }
 
   const unit = Math.min(width, height);
-  player.velocityX = direction * unit * 0.68;
-  if (direction) player.facing = direction;
-  player.x = Math.max(0, Math.min(width - player.width, player.x + player.velocityX * delta));
+  const friction = frictionMode === "high"
+    ? { acceleration: 7.5, drag: 10 }
+    : { acceleration: 2.4, drag: 0.42 };
+  const maxSpeed = unit * 0.68;
+
+  if (direction) {
+    player.velocityX += direction * unit * friction.acceleration * delta;
+    player.velocityX = Math.max(-maxSpeed, Math.min(maxSpeed, player.velocityX));
+    player.facing = direction;
+  } else {
+    player.velocityX *= Math.exp(-friction.drag * delta);
+    if (Math.abs(player.velocityX) < unit * 0.01) player.velocityX = 0;
+  }
+
+  const nextX = player.x + player.velocityX * delta;
+  player.x = Math.max(0, Math.min(width - player.width, nextX));
+  if (player.x === 0 || player.x === width - player.width) {
+    player.velocityX = 0;
+  }
 
   const previousBottom = player.y + player.height;
   player.velocityY += unit * 2.2 * delta;
@@ -720,7 +755,7 @@ function renderScene() {
     const aimedAtShutter = strobe.aiming && gears[strobe.gearIndex].shutterIndex === index;
     const angle = aimedAtShutter
       ? strobe.shutterAngle
-      : reducedMotion.matches ? shutter.phase : elapsed * shutter.speed + shutter.phase;
+      : reducedMotion.matches ? shutter.phase : machineElapsed * shutter.speed + shutter.phase;
     drawShutter(width * shutter.x, height * shutter.y, radius, angle, shutter.label);
   }
 
@@ -736,6 +771,7 @@ function animate(timestamp) {
     const delta = Math.min((timestamp - lastFrameTime) / 1000, 0.05);
     gameTime += delta;
     if (!reducedMotion.matches) elapsed += delta;
+    if (!reducedMotion.matches) machineElapsed += delta * getMachineSpeed();
     updateGearFreezes();
     if (!studioHud.hidden) {
       updatePlayer(delta);
@@ -764,17 +800,20 @@ function returnToIntroduction() {
 }
 
 function handleKeyDown(event) {
-  if (studioHud.hidden || event.target instanceof HTMLButtonElement) return;
+  if (studioHud.hidden) return;
 
   const key = event.key.toLowerCase();
+  if (event.target instanceof HTMLButtonElement && key !== "e") return;
   const movementKeys = ["arrowleft", "arrowright", "a", "d"];
   const jumpKeys = [" ", "arrowup", "w"];
   const targetKeys = ["1", "2", "3"];
-  if (movementKeys.includes(key) || jumpKeys.includes(key) || targetKeys.includes(key) || key === "f" || key === "escape") {
+  if (movementKeys.includes(key) || jumpKeys.includes(key) || targetKeys.includes(key) || key === "e" || key === "f" || key === "escape") {
     event.preventDefault();
   }
 
-  if (key === "f" && !event.repeat) {
+  if (key === "e" && !event.repeat) {
+    toggleFrictionMode();
+  } else if (key === "f" && !event.repeat) {
     setAimMode(!strobe.aiming);
   } else if (key === "escape" && strobe.aiming) {
     setAimMode(false);
@@ -845,6 +884,7 @@ function handlePointerEnd(event) {
 
 startButton.addEventListener("click", enterStudio);
 backButton.addEventListener("click", returnToIntroduction);
+frictionToggle.addEventListener("click", toggleFrictionMode);
 aimButton.addEventListener("click", () => setAimMode(!strobe.aiming));
 flashButton.addEventListener("click", fireStrobe);
 window.addEventListener("keydown", handleKeyDown);

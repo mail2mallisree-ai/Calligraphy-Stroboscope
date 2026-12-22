@@ -46,12 +46,17 @@
           <div class="hud-legend" aria-label="Scene legend">
             <span><i class="legend-swatch gear-swatch" aria-hidden="true"></i> Turning gears</span>
             <span><i class="legend-swatch gap-swatch" aria-hidden="true"></i> Safe boarding gap</span>
+            <button class="friction-button" id="friction-toggle" type="button" aria-label="Room friction: High. Press E to switch." aria-pressed="false">
+              <span class="friction-indicator" aria-hidden="true"></span>
+              <span id="friction-mode">HIGH FRICTION</span>
+              <kbd>E</kbd>
+            </button>
             <button class="strobe-button" id="aim-button" type="button" aria-pressed="false">Aim shutter <kbd>F</kbd></button>
             <button class="strobe-button flash-button" id="flash-button" type="button" disabled>Flash <kbd>Space</kbd></button>
             <button class="text-button" id="back-button" type="button">← Introduction</button>
           </div>
           <p class="strobe-status" id="strobe-status" aria-live="polite">Press F or Aim shutter to begin.</p>
-          <p class="control-hint">ARROWS move / fine-tune aim <span>·</span> A D move <span>·</span> SPACE jump / flash <span>·</span> F aim <span>·</span> 1–3 select gear <span>·</span> Mouse click or touch drag + Flash</p>
+          <p class="control-hint">ARROWS move / fine-tune aim <span>·</span> A D move <span>·</span> SPACE jump / flash <span>·</span> E friction <span>·</span> F aim <span>·</span> 1–3 select gear</p>
         </section>
       </section>
 
