@@ -219,16 +219,17 @@ function loadLevel(level) {
 
 function resetPlayer() {
   const unit = Math.min(width, height);
-  const floorIndex = platforms.length - 1;
-  const floor = getPlatformBounds()[floorIndex];
   player.width = Math.max(20, Math.min(32, unit * 0.044));
   player.height = Math.max(30, Math.min(48, unit * 0.076));
   player.x = width * levelDefinitions[activeLevel].spawnX;
+  const floor = getPlatformBounds().find((platform) =>
+    player.x + player.width > platform.x && player.x < platform.x + platform.width
+  ) || getPlatformBounds()[platforms.length - 1];
   player.y = floor.y - player.height;
   player.velocityX = 0;
   player.velocityY = 0;
   player.grounded = true;
-  player.platformIndex = floorIndex;
+  player.platformIndex = floor.index;
   player.facing = 1;
   player.initialized = true;
 }
@@ -436,7 +437,8 @@ function getStrobeAlignment() {
 
   return {
     aimAligned: angleDistance(strobe.shutterAngle, aimAngle) < 0.2,
-    gapAligned: angleDistance(gapAngle, gapToShutterAngle) < 0.22
+    gapAligned: angleDistance(gapAngle, gapToShutterAngle) < (gear.timingTolerance || 0.22),
+    frictionAligned: !gear.requiredFriction || gear.requiredFriction === frictionMode
   };
 }
 
@@ -446,13 +448,16 @@ function setStrobeStatus(message, state) {
 }
 
 function setAimMode(enabled) {
-  const canAim = tutorialPhase === "align-first" || tutorialPhase === "align-second";
+  const canAim = activeLevel === 1
+    ? tutorialPhase === "align-first" || tutorialPhase === "align-second"
+    : levelTwoPhase === "freeze-gears" && gears.some((gear) => !gear.frozen);
   if (enabled && !canAim) return;
 
   strobe.aiming = enabled;
   strobe.lastAlignment = "";
   pointerControl.active = false;
   aimButton.setAttribute("aria-pressed", String(enabled));
+  aimButton.disabled = !canAim;
   flashButton.disabled = !enabled || !canAim;
 
   if (enabled) {
@@ -460,8 +465,10 @@ function setAimMode(enabled) {
     strobe.shutterAngle += Math.PI / 4;
     setStrobeStatus(
       tutorialPhase === "align-first"
-        ? "Aim shutter A at Gear 01, then wait for its green gap."
-        : "Aim shutter B at Gear 02, then wait for its green gap.",
+        ? `Aim shutter ${shutters[gears[getActiveGearIndex()].shutterIndex].label} at Gear ${gears[getActiveGearIndex()].label}, then wait for its green gap.`
+        : activeLevel === 2
+          ? `Aim shutter ${shutters[getActiveGearIndex()].shutterIndex === 0 ? "A" : "B"} at Gear ${gears[getActiveGearIndex()].label}.`
+          : "Aim shutter B at Gear 02, then wait for its green gap.",
       "aim"
     );
   } else {
@@ -477,13 +484,16 @@ function aimAtPointer(point) {
 }
 
 function fireStrobe() {
-  if (!strobe.aiming || (tutorialPhase !== "align-first" && tutorialPhase !== "align-second")) return;
+  const canFlash = activeLevel === 1
+    ? tutorialPhase === "align-first" || tutorialPhase === "align-second"
+    : levelTwoPhase === "freeze-gears" && gears.some((gear) => !gear.frozen);
+  if (!strobe.aiming || !canFlash) return;
 
   const activeGearIndex = getActiveGearIndex();
   strobe.gearIndex = activeGearIndex;
   const gear = gears[activeGearIndex];
   const alignment = getStrobeAlignment();
-  const successful = alignment.aimAligned && alignment.gapAligned;
+  const successful = alignment.aimAligned && alignment.gapAligned && alignment.frictionAligned;
   const now = performance.now();
   strobe.flashStartedAt = now;
   strobe.lastAlignment = "";
@@ -500,16 +510,32 @@ function fireStrobe() {
       startedAt: now
     };
     setAimMode(false);
-    setTutorialPhase(tutorialPhase === "align-first" ? "board-first" : "board-second");
+    if (activeLevel === 1) {
+      setTutorialPhase(tutorialPhase === "align-first" ? "board-first" : "board-second");
+    } else {
+      if (gears.every((target) => target.frozen)) {
+        levelTwoPhase = "board-gears";
+        setStrobeStatus("Both gears frozen. Board each green gap and avoid the cycling ink spills.", "success");
+      } else {
+        const nextGear = gears[getActiveGearIndex()];
+        setStrobeStatus(
+          `Gear ${gear.label} frozen. Switch to ${nextGear.requiredFriction === "high" ? "High" : "Zero"} friction for Gear ${nextGear.label}.`,
+          "success"
+        );
+      }
+      updateTutorialPanel();
+    }
     return;
   }
 
   const message = !alignment.aimAligned
     ? "Missed — point the shutter aperture at the gear."
-    : "Too early or late — wait for the green gap to line up.";
+    : !alignment.frictionAligned
+      ? `Wrong friction mode — switch to ${gear.requiredFriction === "high" ? "High" : "Zero"} friction and try again.`
+      : "Too early or late — wait for the green gap to line up.";
   strobe.feedback = {
     type: "miss",
-    text: !alignment.aimAligned ? "AIM MISSED" : "TIMING MISSED",
+    text: !alignment.aimAligned ? "AIM MISSED" : !alignment.frictionAligned ? "FRICTION MISMATCH" : "TIMING MISSED",
     gearIndex: activeGearIndex,
     startedAt: now
   };
@@ -518,14 +544,21 @@ function fireStrobe() {
 
 function updateStrobeStatus() {
   if (!strobe.aiming) return;
-  if (tutorialPhase === "board-first" || tutorialPhase === "board-second" || tutorialPhase === "complete") return;
+  if (gameTime < hazardMessageUntil) return;
+  if (
+    activeLevel === 1 &&
+    (tutorialPhase === "board-first" || tutorialPhase === "board-second" || tutorialPhase === "complete")
+  ) return;
+  if (activeLevel === 2 && levelTwoPhase !== "freeze-gears") return;
   if (strobe.feedback && performance.now() - strobe.feedback.startedAt < 1800) return;
 
   const alignment = getStrobeAlignment();
   const gear = gears[strobe.gearIndex];
   const state = gear.frozen
     ? "frozen"
-    : !alignment.aimAligned ? "aim" : alignment.gapAligned ? "ready" : "wait";
+    : !alignment.aimAligned ? "aim"
+      : !alignment.frictionAligned ? "friction"
+        : alignment.gapAligned ? "ready" : "wait";
   if (state === strobe.lastAlignment) return;
   strobe.lastAlignment = state;
 
@@ -535,6 +568,8 @@ function updateStrobeStatus() {
     setStrobeStatus(`Aligned with gear ${gear.label} — flash now!`, "ready");
   } else if (state === "wait") {
     setStrobeStatus(`Shutter aligned with gear ${gear.label} — wait for its green gap.`, "wait");
+  } else if (state === "friction") {
+    setStrobeStatus(`Switch to ${gear.requiredFriction === "high" ? "High" : "Zero"} friction before flashing.`, "miss");
   } else {
     setStrobeStatus(`Aim shutter ${gears[strobe.gearIndex].shutterIndex === 0 ? "A" : "B"} at gear ${gear.label}.`, "aim");
   }
@@ -550,7 +585,7 @@ function updateGearFreezes() {
 }
 
 function updatePlayer(delta) {
-  if (!player.initialized || tutorialPhase === "complete") return;
+  if (!player.initialized || tutorialPhase === "complete" || levelTwoPhase === "complete") return;
 
   const aimDirection = Number(heldKeys.has("arrowright")) - Number(heldKeys.has("arrowleft"));
   if (strobe.aiming && aimDirection) {
@@ -612,13 +647,27 @@ function updatePlayer(delta) {
       player.grounded = true;
       player.platformIndex = landing.index;
 
-      if (landing.gearIndex === 0 && tutorialPhase === "board-first") {
-        setTutorialPhase("align-second");
-      } else if (landing.gearIndex === 1 && tutorialPhase === "board-second") {
-        setTutorialPhase("complete");
+      if (typeof landing.gearIndex === "number") {
+        if (activeLevel === 1 && landing.gearIndex === 0 && tutorialPhase === "board-first") {
+          setTutorialPhase("align-second");
+        } else if (activeLevel === 1 && landing.gearIndex === 1 && tutorialPhase === "board-second") {
+          completeCurrentLevel();
+        } else if (activeLevel === 2) {
+          boardedGears.add(landing.gearIndex);
+          updateTutorialPanel();
+          setStrobeStatus(
+            `Gear ${gears[landing.gearIndex].label} boarded. ${boardedGears.size} of ${gears.length} safe gaps reached.`,
+            "success"
+          );
+          if (gears.every((gear) => gear.frozen) && boardedGears.size === gears.length) {
+            completeCurrentLevel();
+          }
+        }
       }
     }
   }
+
+  if (checkInkSpillCollision()) return;
 
   if (player.y > height + player.height) {
     resetPlayer();
@@ -799,6 +848,70 @@ function drawPlatform(x, y, platformWidth) {
       context.stroke();
     }
   }
+}
+
+function getInkSpillState(spill) {
+  const activeDuration = spill.period * spill.activeFraction;
+  const cycleTime = (gameTime + spill.phase) % spill.period;
+  const active = cycleTime < activeDuration;
+  const progress = active ? cycleTime / activeDuration : 0;
+  const sweep = (1 - Math.cos(progress * Math.PI * 2)) / 2;
+
+  return {
+    active,
+    x: width * (spill.xStart + (spill.xEnd - spill.xStart) * sweep),
+    y: height * spill.y,
+    width: width * spill.width,
+    height: Math.max(12, Math.min(width, height) * 0.035)
+  };
+}
+
+function drawInkSpill(spill) {
+  const state = getInkSpillState(spill);
+  context.save();
+  context.beginPath();
+  context.ellipse(state.x, state.y + state.height * 0.3, state.width * 0.62, state.height * 0.62, 0, 0, Math.PI * 2);
+  context.fillStyle = state.active ? "rgba(70, 38, 40, 0.88)" : "rgba(88, 52, 48, 0.2)";
+  context.fill();
+  context.strokeStyle = state.active ? "rgba(132, 72, 67, 0.85)" : "rgba(112, 70, 61, 0.28)";
+  context.lineWidth = state.active ? 2 : 1;
+  context.stroke();
+
+  if (state.active) {
+    context.beginPath();
+    context.ellipse(state.x - state.width * 0.1, state.y + state.height * 0.16, state.width * 0.22, state.height * 0.14, -0.2, Math.PI, Math.PI * 1.8);
+    context.strokeStyle = "rgba(223, 171, 139, 0.76)";
+    context.lineWidth = 1.5;
+    context.stroke();
+
+    for (const drop of [-0.38, 0.34]) {
+      context.beginPath();
+      context.ellipse(state.x + state.width * drop, state.y + state.height * 0.7, state.width * 0.07, state.height * 0.22, drop, 0, Math.PI * 2);
+      context.fillStyle = "rgba(70, 38, 40, 0.82)";
+      context.fill();
+    }
+  }
+  context.restore();
+}
+
+function checkInkSpillCollision() {
+  if (activeLevel !== 2 || tutorialPhase === "complete" || levelTwoPhase === "complete") return false;
+
+  for (const spill of inkSpills) {
+    const state = getInkSpillState(spill);
+    const playerBottom = player.y + player.height;
+    const overlapsLane = player.x + player.width > state.x - state.width * 0.58 &&
+      player.x < state.x + state.width * 0.58;
+    const nearPlatform = playerBottom >= state.y - player.height * 0.3 &&
+      player.y <= state.y + state.height;
+    if (state.active && overlapsLane && nearPlatform) {
+      resetPlayer();
+      hazardMessageUntil = gameTime + 1.8;
+      setStrobeStatus("Ink spill! You are safe at the start. Watch its cycle before crossing.", "miss");
+      return true;
+    }
+  }
+  return false;
 }
 
 function drawTutorialBoardingSurface(platform) {
@@ -1018,6 +1131,9 @@ function renderScene() {
 
   for (const platform of platforms) {
     drawPlatform(width * platform.x, height * platform.y, width * platform.width);
+  }
+  for (const spill of inkSpills) {
+    drawInkSpill(spill);
   }
 
   const unit = Math.min(width, height);
