@@ -82,6 +82,7 @@ let elapsed = 0;
 let gameTime = 0;
 let machineElapsed = 0;
 let hazardMessageUntil = 0;
+let hazardSplash = null;
 let frictionMode = "high";
 let activeLevel = 1;
 let tutorialPhase = "align-first";
@@ -156,6 +157,9 @@ function getPlatformBounds() {
 
 function getActiveGearIndex() {
   if (activeLevel === 2) {
+    if (gears[strobe.gearIndex] && !gears[strobe.gearIndex].frozen) {
+      return strobe.gearIndex;
+    }
     const nextGear = gears.findIndex((gear) => !gear.frozen);
     return nextGear === -1 ? gears.length - 1 : nextGear;
   }
@@ -246,6 +250,7 @@ function resetTutorial() {
   machineElapsed = 0;
   gameTime = 0;
   hazardMessageUntil = 0;
+  hazardSplash = null;
   strobe.aiming = false;
   strobe.gearIndex = 0;
   strobe.feedback = null;
@@ -400,7 +405,14 @@ function getMachineSpeed() {
 }
 
 function selectAimTarget(index) {
-  index = Math.max(0, Math.min(getActiveGearIndex(), index));
+  if (activeLevel === 2) {
+    if (!gears[index] || gears[index].frozen) {
+      index = gears.findIndex((gear) => !gear.frozen);
+    }
+    if (index < 0) return;
+  } else {
+    index = Math.max(0, Math.min(getActiveGearIndex(), index));
+  }
   strobe.gearIndex = index;
   const gearCenter = getGearCenter(gears[index]);
   const shutterCenter = getShutterCenter(shutters[gears[index].shutterIndex]);
@@ -481,8 +493,22 @@ function setAimMode(enabled) {
 }
 
 function aimAtPointer(point) {
-  const gear = gears[getActiveGearIndex()];
-  strobe.gearIndex = getActiveGearIndex();
+  let targetIndex = getActiveGearIndex();
+  if (activeLevel === 2) {
+    let nearestDistance = Infinity;
+    gears.forEach((gear, index) => {
+      if (gear.frozen) return;
+      const center = getGearCenter(gear);
+      const distance = Math.hypot(center.x - point.x, center.y - point.y);
+      if (distance < nearestDistance) {
+        nearestDistance = distance;
+        targetIndex = index;
+      }
+    });
+    selectAimTarget(targetIndex);
+  }
+  const gear = gears[targetIndex];
+  strobe.gearIndex = targetIndex;
   const shutterCenter = getShutterCenter(shutters[gear.shutterIndex]);
   strobe.shutterAngle = Math.atan2(point.y - shutterCenter.y, point.x - shutterCenter.x);
 }
@@ -856,44 +882,173 @@ function drawPlatform(x, y, platformWidth) {
 
 function getInkSpillState(spill) {
   const activeDuration = spill.period * spill.activeFraction;
+  const warningDuration = Math.min(spill.period - activeDuration, spill.warningDuration || 1.15);
   const cycleTime = (gameTime + spill.phase) % spill.period;
   const active = cycleTime < activeDuration;
+  const timeUntilActive = active ? 0 : spill.period - cycleTime;
+  const warning = !active && timeUntilActive <= warningDuration;
+  const phase = active ? "active" : warning ? "warning" : "idle";
   const progress = active ? cycleTime / activeDuration : 0;
+  const warningProgress = warning ? 1 - timeUntilActive / warningDuration : 0;
   const sweep = (1 - Math.cos(progress * Math.PI * 2)) / 2;
 
   return {
+    phase,
     active,
+    warning,
+    progress,
+    warningProgress,
+    timeUntilActive,
     x: width * (spill.xStart + (spill.xEnd - spill.xStart) * sweep),
     y: height * spill.y,
     width: width * spill.width,
-    height: Math.max(12, Math.min(width, height) * 0.035)
+    height: Math.max(12, Math.min(width, height) * 0.035),
+    trackLeft: width * (spill.xStart - spill.width * 0.5),
+    trackRight: width * (spill.xEnd + spill.width * 0.5)
   };
 }
 
 function drawInkSpill(spill) {
   const state = getInkSpillState(spill);
+  const pulse = reducedMotion.matches ? 0.5 : (Math.sin(elapsed * 9) + 1) / 2;
+  const wobble = reducedMotion.matches ? 0 : Math.sin(elapsed * 6 + spill.phase) * 0.08;
+
   context.save();
+
+  // Route track indicator showing the lane this spill blocks
   context.beginPath();
-  context.ellipse(state.x, state.y + state.height * 0.3, state.width * 0.62, state.height * 0.62, 0, 0, Math.PI * 2);
-  context.fillStyle = state.active ? "rgba(70, 38, 40, 0.88)" : "rgba(88, 52, 48, 0.2)";
+  context.moveTo(state.trackLeft, state.y + 1);
+  context.lineTo(state.trackRight, state.y + 1);
+  context.strokeStyle = state.active
+    ? "rgba(132, 72, 67, 0.55)"
+    : state.warning
+      ? `rgba(178, 72, 52, ${0.35 + pulse * 0.45})`
+      : "rgba(112, 70, 61, 0.18)";
+  context.lineWidth = state.active || state.warning ? 3 : 2;
+  context.setLineDash([6, 5]);
+  context.stroke();
+  context.setLineDash([]);
+
+  if (state.warning) {
+    // Warning zone halo before spill activates
+    const warnAlpha = 0.18 + state.warningProgress * 0.28 + pulse * 0.14;
+    context.beginPath();
+    context.ellipse(
+      state.x,
+      state.y + state.height * 0.26,
+      state.width * (0.58 + state.warningProgress * 0.12),
+      state.height * (0.5 + state.warningProgress * 0.22),
+      0,
+      0,
+      Math.PI * 2
+    );
+    context.fillStyle = `rgba(176, 68, 48, ${warnAlpha})`;
+    context.fill();
+    context.strokeStyle = `rgba(176, 68, 48, ${0.45 + pulse * 0.45})`;
+    context.lineWidth = 2;
+    context.setLineDash([4, 4]);
+    context.stroke();
+    context.setLineDash([]);
+
+    // Countdown ring above the incoming spill
+    const warnY = state.y - state.height * 1.15;
+    context.beginPath();
+    context.arc(state.x, warnY, 8, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - state.warningProgress));
+    context.strokeStyle = "rgba(176, 68, 48, 0.9)";
+    context.lineWidth = 2.5;
+    context.stroke();
+
+    context.fillStyle = "rgba(142, 48, 34, 0.95)";
+    context.font = "700 10px Arial";
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillText("!", state.x, warnY + 0.5);
+  }
+
+  // Main ink pool (animated wobble when active)
+  context.beginPath();
+  context.ellipse(
+    state.x,
+    state.y + state.height * 0.3,
+    state.width * (0.62 + wobble * 0.5),
+    state.height * (0.62 - wobble * 0.35),
+    0,
+    0,
+    Math.PI * 2
+  );
+  context.fillStyle = state.active
+    ? "rgba(62, 30, 34, 0.92)"
+    : state.warning
+      ? "rgba(122, 48, 42, 0.45)"
+      : "rgba(88, 52, 48, 0.2)";
   context.fill();
-  context.strokeStyle = state.active ? "rgba(132, 72, 67, 0.85)" : "rgba(112, 70, 61, 0.28)";
+  context.strokeStyle = state.active
+    ? "rgba(142, 68, 62, 0.9)"
+    : state.warning
+      ? "rgba(176, 68, 48, 0.72)"
+      : "rgba(112, 70, 61, 0.28)";
   context.lineWidth = state.active ? 2 : 1;
   context.stroke();
 
   if (state.active) {
+    // Rising ink sheen highlight
     context.beginPath();
-    context.ellipse(state.x - state.width * 0.1, state.y + state.height * 0.16, state.width * 0.22, state.height * 0.14, -0.2, Math.PI, Math.PI * 1.8);
-    context.strokeStyle = "rgba(223, 171, 139, 0.76)";
+    context.ellipse(
+      state.x - state.width * 0.1,
+      state.y + state.height * 0.16,
+      state.width * 0.22,
+      state.height * 0.14,
+      -0.2,
+      Math.PI,
+      Math.PI * 1.8
+    );
+    context.strokeStyle = "rgba(223, 171, 139, 0.8)";
     context.lineWidth = 1.5;
     context.stroke();
 
-    for (const drop of [-0.38, 0.34]) {
+    // Animated falling ink droplets
+    const dripCycle = reducedMotion.matches ? 0.35 : (elapsed * 1.4 + spill.phase) % 1;
+    for (const [offset, delay] of [[-0.38, 0], [0.34, 0.45], [0.02, 0.2]]) {
+      const localDrip = (dripCycle + delay) % 1;
+      const dropY = state.y + state.height * (0.65 + localDrip * 1.4);
+      const dropAlpha = (1 - localDrip) * 0.85;
       context.beginPath();
-      context.ellipse(state.x + state.width * drop, state.y + state.height * 0.7, state.width * 0.07, state.height * 0.22, drop, 0, Math.PI * 2);
-      context.fillStyle = "rgba(70, 38, 40, 0.82)";
+      context.ellipse(
+        state.x + state.width * offset,
+        dropY,
+        state.width * 0.065,
+        state.height * (0.18 + localDrip * 0.12),
+        offset * 0.5,
+        0,
+        Math.PI * 2
+      );
+      context.fillStyle = `rgba(62, 30, 34, ${dropAlpha})`;
       context.fill();
     }
+  }
+  context.restore();
+}
+
+function drawHazardSplash() {
+  if (!hazardSplash) return;
+  const age = (performance.now() - hazardSplash.startedAt) / 550;
+  if (age >= 1) {
+    hazardSplash = null;
+    return;
+  }
+
+  context.save();
+  context.globalAlpha = 1 - age;
+  for (let i = 0; i < 6; i += 1) {
+    const angle = (Math.PI * 2 * i) / 6 + 0.3;
+    const distance = 10 + age * 46;
+    const x = hazardSplash.x + Math.cos(angle) * distance;
+    const y = hazardSplash.y + Math.sin(angle) * distance - age * 8;
+    const radius = Math.max(2, (1 - age) * 7);
+    context.beginPath();
+    context.arc(x, y, radius, 0, Math.PI * 2);
+    context.fillStyle = "#462628";
+    context.fill();
   }
   context.restore();
 }
@@ -908,10 +1063,15 @@ function checkInkSpillCollision() {
       player.x < state.x + state.width * 0.58;
     const nearPlatform = playerBottom >= state.y - player.height * 0.3 &&
       player.y <= state.y + state.height;
-    if (state.active && overlapsLane && nearPlatform) {
+    if (state.phase === "active" && overlapsLane && nearPlatform) {
+      hazardSplash = {
+        x: player.x + player.width / 2,
+        y: player.y + player.height * 0.65,
+        startedAt: performance.now()
+      };
       resetPlayer();
-      hazardMessageUntil = gameTime + 1.8;
-      setStrobeStatus("Ink spill! You are safe at the start. Watch its cycle before crossing.", "miss");
+      hazardMessageUntil = gameTime + 2.1;
+      setStrobeStatus("Ink spill! Hazard hit — returned to the start. Wait for the warning to clear.", "miss");
       return true;
     }
   }
@@ -1165,6 +1325,7 @@ function renderScene() {
   if (!studioHud.hidden) {
     drawPlayer();
   }
+  drawHazardSplash();
   drawStrobeEffects();
 }
 
