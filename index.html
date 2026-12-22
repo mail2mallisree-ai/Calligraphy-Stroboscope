@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#e9d6ad">
-    <meta name="description" content="A quiet calligraphy studio full of turning gears and shutters.">
+    <meta name="description" content="Learn shutter alignment and safe gear boarding in a calm, hazard-free calligraphy tutorial.">
     <title>Calligraphy Stroboscope — The Ink Room</title>
     <link rel="stylesheet" href="styles.css">
     <script src="game.js" defer></script>
@@ -23,29 +23,33 @@
         <canvas id="studio-canvas" aria-label="An animated parchment workshop with turning gears, shutter discs, platforms, and safe boarding gaps"></canvas>
         <div class="paper-grain" aria-hidden="true"></div>
         <section class="welcome-screen" id="welcome-screen" aria-labelledby="game-title">
-          <p class="eyebrow"><span class="eyebrow-rule" aria-hidden="true"></span> A little machine for the imagination</p>
+          <p class="eyebrow"><span class="eyebrow-rule" aria-hidden="true"></span> LEVEL 1 · CONTROLLED TUTORIAL</p>
           <h1 id="game-title">Calligraphy<br><span>Stroboscope</span></h1>
-          <p class="intro-copy">Aim a shutter at a turning gear, then flash when its green gap lines up. Catch the rhythm to hold the mechanism still.</p>
+          <p class="intro-copy">Learn one mechanism at a time. Align the shutter, catch the green boarding gap, then cross the room at your own pace.</p>
           <div class="welcome-divider" aria-hidden="true"><span>✳</span></div>
           <ul class="feature-list" aria-label="Inside the studio">
-            <li><span class="feature-icon" aria-hidden="true">⚙</span><span>Hand-inked gears, turning at their own pace</span></li>
-            <li><span class="feature-icon gap-icon" aria-hidden="true">◌</span><span>Aim a shutter and flash in time with the gear</span></li>
-            <li><span class="feature-icon" aria-hidden="true">⌁</span><span>Little platforms tucked between the machinery</span></li>
+            <li><span class="feature-icon" aria-hidden="true">01</span><span>Only one gear spins until you are ready</span></li>
+            <li><span class="feature-icon gap-icon" aria-hidden="true">◌</span><span>Practice aiming and freezing its green gap</span></li>
+            <li><span class="feature-icon" aria-hidden="true">⌁</span><span>No ink-spill hazards in this lesson</span></li>
           </ul>
           <button class="primary-button" id="start-button" type="button">
-            <span>Enter the studio</span><span class="button-arrow" aria-hidden="true">↗</span>
+            <span>Start Level 1</span><span class="button-arrow" aria-hidden="true">↗</span>
           </button>
-          <p class="keyboard-hint">TAKE A MOMENT · WATCH THE MECHANISM</p>
+          <p class="keyboard-hint">NO HAZARDS · TAKE YOUR TIME</p>
         </section>
 
-        <section class="studio-hud" id="studio-hud" hidden aria-label="Studio details">
+        <section class="studio-hud" id="studio-hud" hidden aria-label="Level 1 tutorial">
           <div class="hud-heading">
-            <span class="hud-index">STUDY NO. 01</span>
-            <h2>The turning room</h2>
+            <span class="hud-index">LEVEL 1 OF 1 · NO SPILL HAZARDS</span>
+            <h2>The training room</h2>
           </div>
+          <aside class="tutorial-card" aria-live="polite" aria-atomic="true">
+            <p class="tutorial-step" id="tutorial-step">STEP 1 OF 4</p>
+            <p class="tutorial-instruction" id="tutorial-instruction">Aim the shutter at the first spinning gear.</p>
+          </aside>
           <div class="hud-legend" aria-label="Scene legend">
             <span><i class="legend-swatch gear-swatch" aria-hidden="true"></i> Turning gears</span>
-            <span><i class="legend-swatch gap-swatch" aria-hidden="true"></i> Safe boarding gap</span>
+            <span><i class="legend-swatch gap-swatch" aria-hidden="true"></i> Boarding gap</span>
             <button class="friction-button" id="friction-toggle" type="button" aria-label="Room friction: High. Press E to switch." aria-pressed="false">
               <span class="friction-indicator" aria-hidden="true"></span>
               <span id="friction-mode">HIGH FRICTION</span>
@@ -55,8 +59,18 @@
             <button class="strobe-button flash-button" id="flash-button" type="button" disabled>Flash <kbd>Space</kbd></button>
             <button class="text-button" id="back-button" type="button">← Introduction</button>
           </div>
-          <p class="strobe-status" id="strobe-status" aria-live="polite">Press F or Aim shutter to begin.</p>
-          <p class="control-hint">ARROWS move / fine-tune aim <span>·</span> A D move <span>·</span> SPACE jump / flash <span>·</span> E friction <span>·</span> F aim <span>·</span> 1–3 select gear</p>
+          <p class="strobe-status" id="strobe-status" aria-live="polite">Aim the shutter at Gear 01.</p>
+          <p class="control-hint">ARROWS move / fine-tune aim <span>·</span> A D move <span>·</span> SPACE jump / flash <span>·</span> E friction <span>·</span> F aim <span>·</span> 1–2 select gear</p>
+          <section class="level-complete" id="level-complete" aria-labelledby="complete-title" aria-modal="true" role="dialog" hidden>
+            <div class="completion-card">
+              <p class="eyebrow"><span class="eyebrow-rule" aria-hidden="true"></span> Lesson complete</p>
+              <h2 id="complete-title">A steady hand.<br><em>A safe passage.</em></h2>
+              <p>You aligned both shutters and boarded each frozen gear. Level 1 is complete.</p>
+              <button class="primary-button" id="replay-level" type="button">
+                <span>Practice again</span><span class="button-arrow" aria-hidden="true">↻</span>
+              </button>
+            </div>
+          </section>
         </section>
       </section>
 

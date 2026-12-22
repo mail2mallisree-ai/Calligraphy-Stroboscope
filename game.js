@@ -10,12 +10,15 @@ const flashButton = document.querySelector("#flash-button");
 const strobeStatus = document.querySelector("#strobe-status");
 const frictionToggle = document.querySelector("#friction-toggle");
 const frictionModeLabel = document.querySelector("#friction-mode");
+const tutorialStepLabel = document.querySelector("#tutorial-step");
+const tutorialInstruction = document.querySelector("#tutorial-instruction");
+const levelComplete = document.querySelector("#level-complete");
+const replayLevelButton = document.querySelector("#replay-level");
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 const gears = [
   { x: 0.3, y: 0.59, radius: 0.105, teeth: 12, speed: 1.45, phase: 0.45, label: "01", shutterIndex: 0 },
-  { x: 0.57, y: 0.47, radius: 0.12, teeth: 14, speed: -1.8, phase: 2.3, label: "02", shutterIndex: 1 },
-  { x: 0.83, y: 0.62, radius: 0.09, teeth: 11, speed: 2.1, phase: 4.2, label: "03", shutterIndex: 1 }
+  { x: 0.57, y: 0.47, radius: 0.12, teeth: 14, speed: -1.8, phase: 2.3, label: "02", shutterIndex: 1 }
 ];
 const shutters = [
   { x: 0.16, y: 0.36, radius: 0.075, speed: 0.55, phase: 0.4, label: "A" },
@@ -37,6 +40,7 @@ let elapsed = 0;
 let gameTime = 0;
 let machineElapsed = 0;
 let frictionMode = "high";
+let tutorialPhase = "align-first";
 const heldKeys = new Set();
 const pointerControl = { active: false, x: 0 };
 const strobe = {
@@ -78,7 +82,12 @@ function resizeCanvas() {
     player.x = Math.min(width - player.width, horizontalRatio * width);
 
     if (player.grounded && player.platformIndex >= 0) {
-      const platform = getPlatformBounds()[player.platformIndex];
+      const platform = getCollisionPlatforms().find((item) => item.index === player.platformIndex);
+      if (!platform) {
+        resetPlayer();
+        renderScene();
+        return;
+      }
       player.y = platform.y - player.height;
     } else if (previousHeight) {
       player.y = (player.y / previousHeight) * height;
@@ -99,6 +108,42 @@ function getPlatformBounds() {
   }));
 }
 
+function getActiveGearIndex() {
+  return tutorialPhase === "align-first" || tutorialPhase === "board-first" ? 0 : 1;
+}
+
+function getGearBoardingSurface(index) {
+  const gear = gears[index];
+  if (!gear || !gear.frozen) return null;
+
+  const center = getGearCenter(gear);
+  const radius = Math.min(width, height) * gear.radius;
+  const gapAngle = getGearAngle(gear) + Math.PI * 1.5;
+  const radialDistance = radius * 0.82;
+  const surfaceWidth = Math.max(player.width * 1.5, radius * 0.72);
+  const surfaceX = center.x + Math.cos(gapAngle) * radialDistance - surfaceWidth / 2;
+  const surfaceY = center.y + Math.sin(gapAngle) * radialDistance;
+  const platformHeight = Math.max(7, Math.min(width, height) * 0.018);
+
+  return {
+    x: Math.max(0, Math.min(width - surfaceWidth, surfaceX)),
+    y: surfaceY,
+    width: surfaceWidth,
+    height: platformHeight,
+    index: platforms.length + index,
+    gearIndex: index
+  };
+}
+
+function getCollisionPlatforms() {
+  const collisionPlatforms = getPlatformBounds();
+  for (let index = 0; index <= getActiveGearIndex(); index += 1) {
+    const surface = getGearBoardingSurface(index);
+    if (surface) collisionPlatforms.push(surface);
+  }
+  return collisionPlatforms;
+}
+
 function resetPlayer() {
   const unit = Math.min(width, height);
   const floorIndex = platforms.length - 1;
@@ -113,6 +158,90 @@ function resetPlayer() {
   player.platformIndex = floorIndex;
   player.facing = 1;
   player.initialized = true;
+}
+
+function resetTutorial() {
+  for (const gear of gears) {
+    gear.frozen = false;
+    delete gear.freezeUntil;
+    delete gear.frozenAngle;
+  }
+
+  tutorialPhase = "align-first";
+  strobe.aiming = false;
+  strobe.gearIndex = 0;
+  strobe.feedback = null;
+  strobe.lastAlignment = "";
+  strobe.flashStartedAt = -Infinity;
+  heldKeys.clear();
+  pointerControl.active = false;
+  levelComplete.hidden = true;
+  frictionMode = "high";
+  frictionModeLabel.textContent = "HIGH FRICTION";
+  frictionToggle.setAttribute("aria-pressed", "false");
+  frictionToggle.setAttribute("aria-label", "Room friction: High. Press E to switch.");
+  aimButton.setAttribute("aria-pressed", "false");
+  aimButton.disabled = false;
+  flashButton.disabled = true;
+  selectAimTarget(0);
+  resetPlayer();
+  updateTutorialPanel();
+  setStrobeStatus("Aim the shutter at Gear 01.", "aim");
+}
+
+function updateTutorialPanel() {
+  const steps = {
+    "align-first": {
+      label: "STEP 1 OF 4",
+      instruction: "Only Gear 01 is moving. Press F, point its shutter at the gear, then flash when the green gap faces the shutter."
+    },
+    "board-first": {
+      label: "STEP 2 OF 4",
+      instruction: "Gear 01 is safely frozen. Jump from the timber and land on its green boarding gap."
+    },
+    "align-second": {
+      label: "STEP 3 OF 4",
+      instruction: "Good landing. Gear 02 is now awake. Aim shutter B and flash when its green gap points back."
+    },
+    "board-second": {
+      label: "STEP 4 OF 4",
+      instruction: "Gear 02 is frozen. Jump onto its green boarding gap to complete the lesson."
+    },
+    complete: {
+      label: "LEVEL COMPLETE",
+      instruction: "Both gears are frozen at safe boarding gaps."
+    }
+  };
+  const step = steps[tutorialPhase];
+  tutorialStepLabel.textContent = step.label;
+  tutorialInstruction.textContent = step.instruction;
+}
+
+function setTutorialPhase(phase) {
+  tutorialPhase = phase;
+  updateTutorialPanel();
+
+  const canAim = phase === "align-first" || phase === "align-second";
+  aimButton.disabled = !canAim;
+
+  if (!canAim && strobe.aiming) {
+    setAimMode(false);
+  }
+
+  if (canAim) {
+    selectAimTarget(getActiveGearIndex());
+    setStrobeStatus(
+      phase === "align-first" ? "Aim the shutter at Gear 01." : "Aim shutter B at Gear 02.",
+      "aim"
+    );
+  } else if (phase === "board-first") {
+    setStrobeStatus("Gear 01 is frozen. Jump onto the green boarding gap.", "success");
+  } else if (phase === "board-second") {
+    setStrobeStatus("Gear 02 is frozen. Land on its green gap to finish Level 1.", "success");
+  } else if (phase === "complete") {
+    levelComplete.hidden = false;
+    replayLevelButton.focus();
+  }
 }
 
 function jumpPlayer() {
@@ -189,45 +318,41 @@ function setStrobeStatus(message, state) {
 }
 
 function setAimMode(enabled) {
+  const canAim = tutorialPhase === "align-first" || tutorialPhase === "align-second";
+  if (enabled && !canAim) return;
+
   strobe.aiming = enabled;
   strobe.lastAlignment = "";
   pointerControl.active = false;
   aimButton.setAttribute("aria-pressed", String(enabled));
-  flashButton.disabled = !enabled;
+  flashButton.disabled = !enabled || !canAim;
 
   if (enabled) {
-    selectAimTarget(strobe.gearIndex);
-    setStrobeStatus("Aim at a gear, then flash when its green gap faces the shutter.", "aim");
+    selectAimTarget(getActiveGearIndex());
+    setStrobeStatus(
+      tutorialPhase === "align-first"
+        ? "Point shutter A at Gear 01. Wait for the green gap."
+        : "Point shutter B at Gear 02. Wait for the green gap.",
+      "aim"
+    );
   } else {
-    setStrobeStatus("Press F or Aim shutter to begin.", "");
+    setStrobeStatus("Aim the shutter at the moving gear.", "aim");
   }
 }
 
 function aimAtPointer(point) {
-  let nearestGearIndex = 0;
-  let nearestDistance = Infinity;
-
-  gears.forEach((gear, index) => {
-    const center = getGearCenter(gear);
-    const distance = Math.hypot(center.x - point.x, center.y - point.y);
-    if (distance < nearestDistance) {
-      nearestDistance = distance;
-      nearestGearIndex = index;
-    }
-  });
-
-  if (strobe.gearIndex !== nearestGearIndex) {
-    selectAimTarget(nearestGearIndex);
-  }
-  const gear = gears[nearestGearIndex];
+  const gear = gears[getActiveGearIndex()];
+  strobe.gearIndex = getActiveGearIndex();
   const shutterCenter = getShutterCenter(shutters[gear.shutterIndex]);
   strobe.shutterAngle = Math.atan2(point.y - shutterCenter.y, point.x - shutterCenter.x);
 }
 
 function fireStrobe() {
-  if (!strobe.aiming) return;
+  if (!strobe.aiming || (tutorialPhase !== "align-first" && tutorialPhase !== "align-second")) return;
 
-  const gear = gears[strobe.gearIndex];
+  const activeGearIndex = getActiveGearIndex();
+  strobe.gearIndex = activeGearIndex;
+  const gear = gears[activeGearIndex];
   const alignment = getStrobeAlignment();
   const successful = alignment.aimAligned && alignment.gapAligned;
   const now = performance.now();
@@ -238,14 +363,15 @@ function fireStrobe() {
     const frozenAngle = getGearAngle(gear);
     gear.frozenAngle = frozenAngle;
     gear.frozen = true;
-    gear.freezeUntil = gameTime + 3;
+    gear.freezeUntil = Infinity;
     strobe.feedback = {
       type: "success",
       text: `GEAR ${gear.label} FROZEN`,
-      gearIndex: strobe.gearIndex,
+      gearIndex: activeGearIndex,
       startedAt: now
     };
-    setStrobeStatus(`Gear ${gear.label} frozen for 3 seconds. Nice timing!`, "success");
+    setAimMode(false);
+    setTutorialPhase(tutorialPhase === "align-first" ? "board-first" : "board-second");
     return;
   }
 
@@ -255,7 +381,7 @@ function fireStrobe() {
   strobe.feedback = {
     type: "miss",
     text: !alignment.aimAligned ? "AIM MISSED" : "TIMING MISSED",
-    gearIndex: strobe.gearIndex,
+    gearIndex: activeGearIndex,
     startedAt: now
   };
   setStrobeStatus(message, "miss");
@@ -263,6 +389,7 @@ function fireStrobe() {
 
 function updateStrobeStatus() {
   if (!strobe.aiming) return;
+  if (tutorialPhase === "board-first" || tutorialPhase === "board-second" || tutorialPhase === "complete") return;
   if (strobe.feedback && performance.now() - strobe.feedback.startedAt < 1800) return;
 
   const alignment = getStrobeAlignment();
@@ -294,7 +421,7 @@ function updateGearFreezes() {
 }
 
 function updatePlayer(delta) {
-  if (!player.initialized) return;
+  if (!player.initialized || tutorialPhase === "complete") return;
 
   const aimDirection = Number(heldKeys.has("arrowright")) - Number(heldKeys.has("arrowleft"));
   if (strobe.aiming && aimDirection) {
@@ -341,7 +468,7 @@ function updatePlayer(delta) {
 
   if (player.velocityY >= 0) {
     const nextBottom = player.y + player.height;
-    const landing = getPlatformBounds()
+    const landing = getCollisionPlatforms()
       .sort((a, b) => a.y - b.y)
       .find((platform) =>
         previousBottom <= platform.y + 1 &&
@@ -355,6 +482,12 @@ function updatePlayer(delta) {
       player.velocityY = 0;
       player.grounded = true;
       player.platformIndex = landing.index;
+
+      if (landing.gearIndex === 0 && tutorialPhase === "board-first") {
+        setTutorialPhase("align-second");
+      } else if (landing.gearIndex === 1 && tutorialPhase === "board-second") {
+        setTutorialPhase("complete");
+      }
     }
   }
 
@@ -537,6 +670,21 @@ function drawPlatform(x, y, platformWidth) {
       context.stroke();
     }
   }
+}
+
+function drawTutorialBoardingSurface(platform) {
+  const platformHeight = platform.height;
+  context.save();
+  context.fillStyle = "rgba(102, 125, 83, 0.18)";
+  context.fillRect(platform.x - 4, platform.y - 3, platform.width + 8, platformHeight + 9);
+  context.fillStyle = "#879675";
+  context.fillRect(platform.x, platform.y, platform.width, platformHeight);
+  context.fillStyle = "#dce0c7";
+  context.fillRect(platform.x, platform.y + 1, platform.width, Math.max(2, platformHeight * 0.38));
+  context.strokeStyle = "#526746";
+  context.lineWidth = 1;
+  context.strokeRect(platform.x, platform.y, platform.width, platformHeight);
+  context.restore();
 }
 
 function drawPlayer() {
@@ -744,13 +892,18 @@ function renderScene() {
   }
 
   const unit = Math.min(width, height);
+  const lastVisibleGear = getActiveGearIndex();
   for (const [index, gear] of gears.entries()) {
+    if (index > lastVisibleGear) continue;
     const radius = unit * gear.radius;
     drawGear(width * gear.x, height * gear.y, radius, gear.teeth, getGearAngle(gear), gear.label);
     drawGearTarget(gear, index);
+    const boardingSurface = getGearBoardingSurface(index);
+    if (boardingSurface) drawTutorialBoardingSurface(boardingSurface);
   }
 
   for (const [index, shutter] of shutters.entries()) {
+    if (index > gears[lastVisibleGear].shutterIndex) continue;
     const radius = unit * shutter.radius;
     const aimedAtShutter = strobe.aiming && gears[strobe.gearIndex].shutterIndex === index;
     const angle = aimedAtShutter
@@ -786,13 +939,14 @@ function animate(timestamp) {
 function enterStudio() {
   welcomeScreen.hidden = true;
   studioHud.hidden = false;
-  resetPlayer();
+  resetTutorial();
   gameFrame.focus();
 }
 
 function returnToIntroduction() {
   setAimMode(false);
   studioHud.hidden = true;
+  levelComplete.hidden = true;
   welcomeScreen.hidden = false;
   heldKeys.clear();
   pointerControl.active = false;
@@ -801,6 +955,10 @@ function returnToIntroduction() {
 
 function handleKeyDown(event) {
   if (studioHud.hidden) return;
+  if (tutorialPhase === "complete") {
+    if (event.key === "Escape") returnToIntroduction();
+    return;
+  }
 
   const key = event.key.toLowerCase();
   if (event.target instanceof HTMLButtonElement && key !== "e") return;
@@ -883,6 +1041,10 @@ function handlePointerEnd(event) {
 }
 
 startButton.addEventListener("click", enterStudio);
+replayLevelButton.addEventListener("click", () => {
+  resetTutorial();
+  gameFrame.focus();
+});
 backButton.addEventListener("click", returnToIntroduction);
 frictionToggle.addEventListener("click", toggleFrictionMode);
 aimButton.addEventListener("click", () => setAimMode(!strobe.aiming));
