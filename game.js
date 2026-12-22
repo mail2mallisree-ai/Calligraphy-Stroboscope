@@ -14,6 +14,14 @@ const tutorialStepLabel = document.querySelector("#tutorial-step");
 const tutorialInstruction = document.querySelector("#tutorial-instruction");
 const levelComplete = document.querySelector("#level-complete");
 const replayLevelButton = document.querySelector("#replay-level");
+const startLevelTwoButton = document.querySelector("#start-level-2");
+const levelIndexLabel = document.querySelector("#level-index");
+const levelTitle = document.querySelector("#level-title");
+const hazardLegend = document.querySelector("#hazard-legend");
+const controlHint = document.querySelector("#control-hint");
+const completeTitle = document.querySelector("#complete-title");
+const completeEyebrow = document.querySelector("#complete-eyebrow");
+const completeMessage = document.querySelector("#complete-message");
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 const levelDefinitions = {
@@ -73,6 +81,7 @@ let lastFrameTime = 0;
 let elapsed = 0;
 let gameTime = 0;
 let machineElapsed = 0;
+let hazardMessageUntil = 0;
 let frictionMode = "high";
 let activeLevel = 1;
 let tutorialPhase = "align-first";
@@ -146,6 +155,10 @@ function getPlatformBounds() {
 }
 
 function getActiveGearIndex() {
+  if (activeLevel === 2) {
+    const nextGear = gears.findIndex((gear) => !gear.frozen);
+    return nextGear === -1 ? gears.length - 1 : nextGear;
+  }
   return tutorialPhase === "align-first" || tutorialPhase === "board-first" ? 0 : 1;
 }
 
@@ -174,11 +187,34 @@ function getGearBoardingSurface(index) {
 
 function getCollisionPlatforms() {
   const collisionPlatforms = getPlatformBounds();
-  for (let index = 0; index <= getActiveGearIndex(); index += 1) {
-    const surface = getGearBoardingSurface(index);
-    if (surface) collisionPlatforms.push(surface);
+  for (let index = 0; index < gears.length; index += 1) {
+    const gearIsAvailable = activeLevel === 2
+      ? gears[index].frozen
+      : index <= getActiveGearIndex();
+    if (gearIsAvailable) {
+      const surface = getGearBoardingSurface(index);
+      if (surface) collisionPlatforms.push(surface);
+    }
   }
   return collisionPlatforms;
+}
+
+function loadLevel(level) {
+  const definition = levelDefinitions[level];
+  if (!definition) return;
+
+  activeLevel = level;
+  gears = definition.gears.map((gear) => ({ ...gear }));
+  shutters = definition.shutters.map((shutter) => ({ ...shutter }));
+  platforms = definition.platforms.map((platform) => ({ ...platform }));
+  inkSpills = definition.spills.map((spill) => ({ ...spill }));
+
+  levelIndexLabel.textContent = level === 1 ? "LEVEL 1 · NO SPILL HAZARDS" : "LEVEL 2 · DUAL TARGETS";
+  levelTitle.textContent = definition.title;
+  hazardLegend.hidden = level !== 2;
+  controlHint.textContent = level === 1
+    ? "ARROWS move / fine-tune aim · A D move · SPACE jump / flash · E friction · F aim · 1–2 select gear"
+    : "ARROWS move / fine-tune aim · A D move · SPACE jump / flash · E switch friction · F aim · 1–2 select gear";
 }
 
 function resetPlayer() {
@@ -187,7 +223,7 @@ function resetPlayer() {
   const floor = getPlatformBounds()[floorIndex];
   player.width = Math.max(20, Math.min(32, unit * 0.044));
   player.height = Math.max(30, Math.min(48, unit * 0.076));
-  player.x = width * 0.09;
+  player.x = width * levelDefinitions[activeLevel].spawnX;
   player.y = floor.y - player.height;
   player.velocityX = 0;
   player.velocityY = 0;
@@ -205,7 +241,9 @@ function resetTutorial() {
   }
 
   tutorialPhase = "align-first";
+  levelTwoPhase = "freeze-gears";
   machineElapsed = 0;
+  hazardMessageUntil = 0;
   strobe.aiming = false;
   strobe.gearIndex = 0;
   strobe.feedback = null;
@@ -213,6 +251,7 @@ function resetTutorial() {
   strobe.flashStartedAt = -Infinity;
   heldKeys.clear();
   pointerControl.active = false;
+  boardedGears.clear();
   levelComplete.hidden = true;
   frictionMode = "high";
   frictionModeLabel.textContent = "HIGH FRICTION";
@@ -228,6 +267,34 @@ function resetTutorial() {
 }
 
 function updateTutorialPanel() {
+  if (activeLevel === 2) {
+    const frozenCount = gears.filter((gear) => gear.frozen).length;
+    const boardedCount = boardedGears.size;
+    let instruction;
+    let step;
+
+    if (levelTwoPhase === "complete") {
+      step = "LEVEL 2 COMPLETE";
+      instruction = "Both gears are frozen and both lanes are safely boarded.";
+    } else if (frozenCount < gears.length) {
+      const activeGear = gears[getActiveGearIndex()];
+      step = `FREEZE ${frozenCount + 1} OF 2`;
+      instruction = activeGear.requiredFriction === "high"
+        ? `Split lanes are live. Switch to HIGH friction, align shutter ${shutters[activeGear.shutterIndex].label}, then freeze Gear ${activeGear.label} at its green gap.`
+        : `Switch to ZERO friction for Gear ${activeGear.label}. Aim shutter ${shutters[activeGear.shutterIndex].label} and wait for its tight green-gap timing.`;
+      if (frozenCount > 0) {
+        instruction += " Watch the moving ink spill before you cross lanes.";
+      }
+    } else {
+      step = `BOARD ${boardedCount} OF 2`;
+      instruction = "Both gears are frozen. Cross the split lanes, avoid active ink spills, and land on each green boarding gap.";
+    }
+
+    tutorialStepLabel.textContent = step;
+    tutorialInstruction.textContent = instruction;
+    return;
+  }
+
   const steps = {
     "align-first": {
       label: "STEP 1 OF 4",
@@ -267,6 +334,25 @@ function setTutorialPhase(phase) {
 
   if (!canAim && strobe.aiming) {
     setAimMode(false);
+  }
+
+  function completeCurrentLevel() {
+    if (activeLevel === 1) {
+      setTutorialPhase("complete");
+      completeEyebrow.innerHTML = '<span class="eyebrow-rule" aria-hidden="true"></span> Lesson complete';
+      completeTitle.innerHTML = "A steady hand.<br><em>A safe passage.</em>";
+      completeMessage.textContent = "You aligned both shutters and boarded each frozen gear. Level 1 is complete.";
+    } else {
+      levelTwoPhase = "complete";
+      updateTutorialPanel();
+      aimButton.disabled = true;
+      setStrobeStatus("Both split lanes are clear. Level 2 complete!", "success");
+      completeEyebrow.innerHTML = '<span class="eyebrow-rule" aria-hidden="true"></span> Challenge complete';
+      completeTitle.innerHTML = "Two lanes.<br><em>One steady rhythm.</em>";
+      completeMessage.textContent = "You switched friction, timed both shutters, avoided the cycling spills, and boarded both safe gaps. Level 2 is complete.";
+      levelComplete.hidden = false;
+      replayLevelButton.focus();
+    }
   }
 
   if (canAim) {
