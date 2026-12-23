@@ -22,6 +22,9 @@ const controlHint = document.querySelector("#control-hint");
 const completeTitle = document.querySelector("#complete-title");
 const completeEyebrow = document.querySelector("#complete-eyebrow");
 const completeMessage = document.querySelector("#complete-message");
+const gearStatusBadge = document.querySelector("#gear-status");
+const nextLevelButton = document.querySelector("#next-level");
+const replayLabel = document.querySelector("#replay-label");
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 const levelDefinitions = {
@@ -217,8 +220,9 @@ function loadLevel(level) {
   levelTitle.textContent = definition.title;
   hazardLegend.hidden = level !== 2;
   controlHint.textContent = level === 1
-    ? "ARROWS move / fine-tune aim · A D move · SPACE jump / flash · E friction · F aim · 1–2 select gear"
-    : "ARROWS move / fine-tune aim · A D move · SPACE jump / flash · E switch friction · F aim · 1–2 select gear";
+    ? "ARROWS move / fine-tune aim · A D move · SPACE jump / flash · E friction · F aim · R restart · 1–2 select gear"
+    : "ARROWS move / fine-tune aim · A D move · SPACE jump / flash · E switch friction · F aim · R restart · 1–2 select gear";
+  updateGearStatusBadge();
 }
 
 function resetPlayer() {
@@ -376,9 +380,25 @@ function completeCurrentLevel() {
     completeEyebrow.innerHTML = '<span class="eyebrow-rule" aria-hidden="true"></span> Challenge complete';
     completeTitle.innerHTML = "Two lanes.<br><em>One steady rhythm.</em>";
     completeMessage.textContent = "You switched friction, timed both shutters, avoided the cycling spills, and boarded both safe gaps. Level 2 is complete.";
-    levelComplete.hidden = false;
+  }
+  levelComplete.hidden = false;
+  if (activeLevel === 1) {
+    nextLevelButton.hidden = false;
+    replayLabel.textContent = "Play again";
+    nextLevelButton.focus();
+  } else {
+    nextLevelButton.hidden = true;
+    replayLabel.textContent = "Play again";
     replayLevelButton.focus();
   }
+}
+
+function updateGearStatusBadge() {
+  if (!gearStatusBadge) return;
+  const frozenCount = gears.filter((gear) => gear.frozen).length;
+  const totalCount = gears.length;
+  gearStatusBadge.textContent = `GEARS ${frozenCount}/${totalCount} FROZEN`;
+  gearStatusBadge.classList.toggle("all-frozen", totalCount > 0 && frozenCount === totalCount);
 }
 
 function jumpPlayer() {
@@ -533,6 +553,7 @@ function fireStrobe() {
     gear.frozenAngle = frozenAngle;
     gear.frozen = true;
     gear.freezeUntil = Infinity;
+    updateGearStatusBadge();
     strobe.feedback = {
       type: "success",
       text: `GEAR ${gear.label} FROZEN`,
@@ -1072,6 +1093,13 @@ function checkInkSpillCollision() {
       resetPlayer();
       hazardMessageUntil = gameTime + 2.1;
       setStrobeStatus("Ink spill! Hazard hit — returned to the start. Wait for the warning to clear.", "miss");
+      completeEyebrow.innerHTML = '<span class="eyebrow-rule" aria-hidden="true"></span> Hazard hit';
+      completeTitle.innerHTML = "Spilled ink.<br><em>Try again.</em>";
+      completeMessage.textContent = "You stepped into an active ink spill. Press R or click Try again to restart.";
+      nextLevelButton.hidden = true;
+      replayLabel.textContent = "Try again";
+      levelComplete.hidden = false;
+      replayLevelButton.focus();
       return true;
     }
   }
@@ -1380,7 +1408,10 @@ function handleKeyDown(event) {
     event.preventDefault();
   }
 
-  if (key === "e" && !event.repeat) {
+  if (key === "r" && !event.repeat) {
+    enterStudio(activeLevel);
+    return;
+  } else if (key === "e" && !event.repeat) {
     toggleFrictionMode();
   } else if (key === "f" && !event.repeat) {
     setAimMode(!strobe.aiming);
@@ -1455,6 +1486,9 @@ startButton.addEventListener("click", () => enterStudio(1));
 startLevelTwoButton.addEventListener("click", () => enterStudio(2));
 replayLevelButton.addEventListener("click", () => {
   enterStudio(activeLevel);
+});
+nextLevelButton.addEventListener("click", () => {
+  enterStudio(2);
 });
 backButton.addEventListener("click", returnToIntroduction);
 frictionToggle.addEventListener("click", toggleFrictionMode);

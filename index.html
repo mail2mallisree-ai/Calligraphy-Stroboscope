@@ -51,6 +51,7 @@
             <span><i class="legend-swatch gear-swatch" aria-hidden="true"></i> Turning gears</span>
             <span><i class="legend-swatch gap-swatch" aria-hidden="true"></i> Boarding gap</span>
             <span class="hazard-legend" id="hazard-legend" hidden><i class="legend-swatch hazard-swatch" aria-hidden="true"></i> Ink spill</span>
+            <span class="gear-status-badge" id="gear-status" aria-live="polite">GEARS 0/2 FROZEN</span>
             <button class="friction-button" id="friction-toggle" type="button" aria-label="Room friction: High. Press E to switch." aria-pressed="false">
               <span class="friction-indicator" aria-hidden="true"></span>
               <span id="friction-mode">HIGH FRICTION</span>
@@ -61,15 +62,20 @@
             <button class="text-button" id="back-button" type="button">← Introduction</button>
           </div>
           <p class="strobe-status" id="strobe-status" aria-live="polite">Aim the shutter at Gear 01.</p>
-          <p class="control-hint" id="control-hint">ARROWS move / fine-tune aim <span>·</span> A D move <span>·</span> SPACE jump / flash <span>·</span> E friction <span>·</span> F aim <span>·</span> 1–2 select gear</p>
+          <p class="control-hint" id="control-hint">ARROWS move / fine-tune aim <span>·</span> A D move <span>·</span> SPACE jump / flash <span>·</span> E friction <span>·</span> F aim <span>·</span> R restart <span>·</span> 1–2 select gear</p>
           <section class="level-complete" id="level-complete" aria-labelledby="complete-title" aria-modal="true" role="dialog" hidden>
             <div class="completion-card">
               <p class="eyebrow" id="complete-eyebrow"><span class="eyebrow-rule" aria-hidden="true"></span> Lesson complete</p>
               <h2 id="complete-title">A steady hand.<br><em>A safe passage.</em></h2>
               <p id="complete-message">You aligned both shutters and boarded each frozen gear. Level 1 is complete.</p>
-              <button class="primary-button" id="replay-level" type="button">
-                <span>Play again</span><span class="button-arrow" aria-hidden="true">↻</span>
-              </button>
+              <div class="completion-actions">
+                <button class="primary-button" id="next-level" type="button" hidden>
+                  <span>Next level</span><span class="button-arrow" aria-hidden="true">→</span>
+                </button>
+                <button class="primary-button" id="replay-level" type="button">
+                  <span id="replay-label">Play again</span><span class="button-arrow" aria-hidden="true">↻</span>
+                </button>
+              </div>
             </div>
           </section>
         </section>
