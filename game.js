@@ -21,6 +21,25 @@
     SOLVED: "solved",
   };
   const FREEZE_LOCK_ANIM_MS = 220;
+  const PLAYER_W = 16;
+  const PLAYER_H = 28;
+  const PLAYER_SPEED = 215;
+  const PLAYER_JUMP_VY = -390;
+  const PLAYER_GRAVITY = 940;
+  const STUDIO_PLATFORMS = [
+    { id: "floor", x: 94, y: 546, w: 812, h: 16, kind: "floor" },
+    { id: "left_step", x: 94, y: 492, w: 52, h: 10, kind: "shelf" },
+    { id: "center_bench", x: 316, y: 512, w: 120, h: 10, kind: "shelf" },
+    { id: "right_step", x: 642, y: 504, w: 94, h: 10, kind: "shelf" },
+    { id: "left_dock", x: 706, y: 444, w: 46, h: 10, kind: "dock" },
+    { id: "right_dock", x: 862, y: 444, w: 44, h: 10, kind: "dock" },
+    { id: "top_catwalk", x: 279, y: 206, w: 432, h: 8, kind: "catwalk" },
+  ];
+  const STUDIO_OBSTACLES = [
+    { id: "scroll_stand", label: "SCROLL STAND", x: 244, y: 522, w: 22, h: 24 },
+    { id: "inkstone", label: "INKSTONE", x: 492, y: 522, w: 34, h: 24 },
+    { id: "brush_pot", label: "BRUSH POT", x: 816, y: 524, w: 24, h: 22 },
+  ];
   const WIDTH = 1000;
   const HEIGHT = 720;
   const GRID_SIZE = 5;
@@ -119,6 +138,289 @@
   let freezeState = null;
   let freezeCount = 0;
   let safeCrossings = 0;
+  const keysHeld = new Set();
+  let player = null;
+
+  function resetPlayer() {
+    player = {
+      x: 126,
+      y: 546 - PLAYER_H,
+      vx: 0,
+      vy: 0,
+      w: PLAYER_W,
+      h: PLAYER_H,
+      facing: 1,
+      grounded: true,
+      crouching: false,
+      runPhase: 0,
+      squash: 0,
+      hurtFlash: 0,
+      deflectCooldown: 0,
+      stepDustTimer: 0,
+      dropThroughUntil: 0,
+      scarf: Array.from({ length: 5 }, (_, i) => ({ x: 126 - i * 4, y: 546 - PLAYER_H + 10 })),
+      lastDeflectLabel: "",
+    };
+  }
+
+  function updatePlayer(dt, time) {
+    if (!player) {
+      return;
+    }
+
+    player.hurtFlash = Math.max(0, player.hurtFlash - dt * 2.1);
+    player.deflectCooldown = Math.max(0, player.deflectCooldown - dt);
+    player.squash *= Math.pow(0.001, dt);
+
+    // During automatic safe-gap crossing, smoothly glide the ink figure across with the orb
+    if (crossingState.active) {
+      const t = crossingState.progress;
+      const ease = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      const cx = crossingState.startX + (crossingState.endX - crossingState.startX) * ease;
+      const cy = crossingState.startY + (crossingState.endY - crossingState.startY) * ease;
+      player.x = cx;
+      player.y = cy - player.h / 2 - 2;
+      player.vx = crossingState.endX >= crossingState.startX ? PLAYER_SPEED : -PLAYER_SPEED;
+      player.vy = 0;
+      player.facing = crossingState.endX >= crossingState.startX ? 1 : -1;
+      player.grounded = false;
+      player.runPhase += dt * 16;
+      updatePlayerScarf(dt, time);
+      return;
+    }
+
+    const leftPressed = keysHeld.has("a");
+    const rightPressed = keysHeld.has("d");
+    const upPressed = keysHeld.has("w");
+    const downPressed = keysHeld.has("s");
+
+    player.crouching = downPressed && player.grounded;
+    if (downPressed && player.grounded) {
+      // Allow dropping cleanly through elevated shelves/docks (never through the main floor)
+      const footY = player.y + player.h;
+      const onThinPlatform = STUDIO_PLATFORMS.some(
+        (p) =>
+          p.kind !== "floor"
+          && player.x + player.w / 2 > p.x
+          && player.x - player.w / 2 < p.x + p.w
+          && Math.abs(footY - p.y) <= 4,
+      );
+      if (onThinPlatform) {
+        player.dropThroughUntil = time + 220;
+        player.grounded = false;
+        player.y += 4;
+      }
+    }
+
+    const moveInput = (rightPressed ? 1 : 0) - (leftPressed ? 1 : 0);
+    const targetVx = moveInput * PLAYER_SPEED * (player.crouching ? 0.55 : 1);
+    const accel = player.grounded ? 16 : 9;
+    player.vx += (targetVx - player.vx) * Math.min(1, dt * accel);
+    if (Math.abs(player.vx) < 2 && moveInput === 0) {
+      player.vx = 0;
+    }
+    if (moveInput !== 0) {
+      player.facing = moveInput;
+    }
+
+    if (upPressed && player.grounded) {
+      player.vy = PLAYER_JUMP_VY;
+      player.grounded = false;
+      player.squash = 0.24;
+      spawnSparks(player.x, player.y + player.h, 0, -1, 4, COLORS.inkLight);
+    }
+
+    // 1) Horizontal motion + solid obstacle & arena-wall collision
+    const prevX = player.x;
+    player.x += player.vx * dt;
+    const halfW = player.w / 2;
+
+    if (player.x - halfW < GEAR_ARENA.left) {
+      player.x = GEAR_ARENA.left + halfW;
+      player.vx = Math.max(0, player.vx);
+    }
+    if (player.x + halfW > GEAR_ARENA.right) {
+      player.x = GEAR_ARENA.right - halfW;
+      player.vx = Math.min(0, player.vx);
+    }
+
+    STUDIO_OBSTACLES.forEach((obs) => {
+      if (player.y + player.h <= obs.y + 2 || player.y >= obs.y + obs.h - 2) {
+        return;
+      }
+      if (player.x + halfW > obs.x && player.x - halfW < obs.x + obs.w) {
+        if (prevX <= obs.x) {
+          player.x = obs.x - halfW;
+        } else {
+          player.x = obs.x + obs.w + halfW;
+        }
+        player.vx = 0;
+      }
+    });
+
+    // 2) Vertical motion (gravity) + platform & obstacle top landing
+    const prevBottom = player.y + player.h;
+    const wasGrounded = player.grounded;
+    player.vy = Math.min(720, player.vy + PLAYER_GRAVITY * dt);
+    player.y += player.vy * dt;
+    player.grounded = false;
+
+    if (player.y < GEAR_ARENA.top) {
+      player.y = GEAR_ARENA.top;
+      if (player.vy < 0) {
+        player.vy = 0;
+      }
+    }
+
+    // Solid landing & side safety on studio obstacles
+    STUDIO_OBSTACLES.forEach((obs) => {
+      if (player.x + halfW <= obs.x + 1 || player.x - halfW >= obs.x + obs.w - 1) {
+        return;
+      }
+      if (player.vy >= 0 && prevBottom <= obs.y + 8 && player.y + player.h >= obs.y) {
+        player.y = obs.y - player.h;
+        if (!wasGrounded && player.vy > 140) {
+          player.squash = -0.22;
+        }
+        player.vy = 0;
+        player.grounded = true;
+      }
+    });
+
+    // Studio platforms (floor is always solid; shelves/docks/catwalk are one-way top landings)
+    const allowDrop = time < player.dropThroughUntil;
+    STUDIO_PLATFORMS.forEach((plat) => {
+      if (player.x + halfW <= plat.x + 1 || player.x - halfW >= plat.x + plat.w - 1) {
+        return;
+      }
+      if (plat.kind !== "floor" && allowDrop) {
+        return;
+      }
+      if (player.vy >= 0 && prevBottom <= plat.y + 10 && player.y + player.h >= plat.y) {
+        player.y = plat.y - player.h;
+        if (!wasGrounded && player.vy > 150) {
+          player.squash = -0.24;
+          spawnSparks(player.x, plat.y, 0, -1, 3, "rgba(216, 200, 164, 0.7)");
+        }
+        player.vy = 0;
+        player.grounded = true;
+      }
+    });
+
+    // Keep player safely inside arena bottom floor
+    if (player.y + player.h > GEAR_ARENA.bottom) {
+      player.y = GEAR_ARENA.bottom - player.h;
+      player.vy = 0;
+      player.grounded = true;
+    }
+
+    // 3) Soft circular collision with Flash Emitter housing
+    const pcx = player.x;
+    const pcy = player.y + player.h * 0.55;
+    const edx = pcx - EMITTER_OBSTACLE.x;
+    const edy = pcy - EMITTER_OBSTACLE.y;
+    const eDist = Math.hypot(edx, edy);
+    const minEmDist = 36 + halfW;
+    if (eDist < minEmDist) {
+      const nx = eDist > 0.001 ? edx / eDist : 0;
+      const ny = eDist > 0.001 ? edy / eDist : -1;
+      player.x += nx * (minEmDist - eDist);
+      player.y += ny * (minEmDist - eDist) * 0.65;
+      if (ny < -0.55 && player.vy >= 0) {
+        player.vy = 0;
+        player.grounded = true;
+      } else {
+        player.vx += nx * 40;
+      }
+    }
+
+    // 4) Safe Gear Collision Detection (spinning gears deflect safely; frozen Target Gear safe gap is walkable!)
+    const targetSafeOpen = canSafelyCross().ok;
+    gears.forEach((gear) => {
+      const gx = player.x;
+      const gy = player.y + player.h * 0.52;
+      const dx = gx - gear.x;
+      const dy = gy - gear.y;
+      const dist = Math.hypot(dx, dy);
+      const minDist = gear.outerRadius + 9;
+      if (dist >= minDist) {
+        return;
+      }
+
+      // Allow walking cleanly straight through the aligned frozen Target Gear safe boarding gap!
+      if (gear.role === "target" && gear.frozen && targetSafeOpen && Math.abs(dy) <= 18) {
+        if (Math.abs(player.vx) > 25 && Math.random() < 0.25) {
+          spawnSparks(player.x, player.y + player.h, 0, -1, 1, "#c9ffff");
+        }
+        return;
+      }
+
+      const nx = dist > 0.001 ? dx / dist : -1;
+      const ny = dist > 0.001 ? dy / dist : 0;
+      const push = minDist - dist;
+      player.x += nx * push;
+      player.y += ny * push * 0.55;
+
+      if (gear.frozen || gear.frozenByTrain) {
+        // Gentle non-harmful bump against a frozen gear rim outside the safe gap
+        if (player.vx * nx < 0) {
+          player.vx = 0;
+        }
+      } else {
+        // Safe knockback deflect away from spinning gear teeth
+        player.vx = nx * 210;
+        player.vy = Math.min(player.vy, -135);
+        player.grounded = false;
+        player.hurtFlash = 0.7;
+        gear.collisionFlash = Math.max(gear.collisionFlash, 0.7);
+        if (player.deflectCooldown <= 0) {
+          player.deflectCooldown = 0.45;
+          spawnSparks(gear.x + nx * gear.outerRadius, gear.y + ny * gear.outerRadius, nx, ny, 7, COLORS.coral);
+          spawnRipple(player.x, player.y + player.h / 2, 12, COLORS.coral);
+          gameStatus.textContent = gear.role === "target"
+            ? "Deflected safely from spinning Target Gear. Freeze it at the safe gap to cross."
+            : `Deflected safely from spinning ${gear.label}.`;
+        }
+      }
+    });
+
+    // Final arena horizontal clamp after gear pushback
+    player.x = Math.max(GEAR_ARENA.left + halfW, Math.min(GEAR_ARENA.right - halfW, player.x));
+
+    // Running animation & subtle ink-dust trail
+    if (Math.abs(player.vx) > 20 && player.grounded) {
+      player.runPhase += dt * Math.abs(player.vx) * 0.085;
+      player.stepDustTimer -= dt;
+      if (player.stepDustTimer <= 0) {
+        player.stepDustTimer = 0.14;
+        spawnSparks(player.x - player.facing * 4, player.y + player.h, -player.facing, -0.35, 1, "rgba(216, 200, 164, 0.55)");
+      }
+    } else if (player.grounded) {
+      player.runPhase *= 0.85;
+    }
+
+    updatePlayerScarf(dt, time);
+  }
+
+  function updatePlayerScarf(dt, time) {
+    if (!player || !player.scarf.length) {
+      return;
+    }
+    const anchorX = player.x - player.facing * 2;
+    const anchorY = player.y + (player.crouching ? 13 : 10);
+    player.scarf[0].x = anchorX;
+    player.scarf[0].y = anchorY;
+    for (let i = 1; i < player.scarf.length; i += 1) {
+      const prev = player.scarf[i - 1];
+      const curr = player.scarf[i];
+      const targetX = prev.x - player.facing * 4.2 - player.vx * 0.012;
+      const sway = Math.sin(time * 0.008 + i * 0.9) * 1.1;
+      const targetY = prev.y + 0.6 + sway - player.vy * 0.004;
+      const follow = Math.min(1, dt * 18);
+      curr.x += (targetX - curr.x) * follow;
+      curr.y += (targetY - curr.y) * follow;
+    }
+  }
   let crossingState = {
     active: false,
     progress: 0,
@@ -630,6 +932,13 @@
         crossingState.active = false;
         crossingState.side = crossingState.side === "left" ? "right" : "left";
         safeCrossings += 1;
+        if (player) {
+          player.x = cx;
+          player.y = 444 - player.h;
+          player.vx = 0;
+          player.vy = 0;
+          player.grounded = true;
+        }
         spawnRipple(cx, cy, 24, "#b8fff0");
         spawnSparks(cx, cy, crossingState.side === "right" ? 1 : -1, 0, 14, COLORS.gold);
         frameGlow = { color: "cyan", strength: 0.9 };
@@ -1009,8 +1318,10 @@
     aimAngle = 0;
     rigDragging = false;
     lastFrameTime = 0;
+    keysHeld.clear();
     resetGears();
-    gameStatus.textContent = `Puzzle ready. Shutter row ${selectedCell.row + 1}, column ${selectedCell.column + 1} selected. Fast-spinning gears active.`;
+    resetPlayer();
+    gameStatus.textContent = `Puzzle ready. Use WASD to move the ink figure, Q/E to aim, Space to flash, and C to cross when frozen.`;
   }
 
   function getTileCenter(row, column) {
@@ -2252,9 +2563,224 @@
     }
   }
 
+  function drawStudioEnvironment() {
+    // Ink-wash shelves, floor, boarding docks & top catwalk
+    STUDIO_PLATFORMS.forEach((p) => {
+      context.save();
+      if (p.kind === "floor") {
+        const floorGrad = context.createLinearGradient(0, p.y, 0, p.y + p.h);
+        floorGrad.addColorStop(0, "rgba(44, 58, 66, 0.94)");
+        floorGrad.addColorStop(1, "rgba(20, 29, 36, 0.96)");
+        context.fillStyle = floorGrad;
+        context.fillRect(p.x, p.y, p.w, p.h);
+        context.fillStyle = "rgba(211, 174, 112, 0.48)";
+        context.fillRect(p.x, p.y, p.w, 2);
+      } else if (p.kind === "dock") {
+        const safe = canSafelyCross().ok;
+        roundedRect(
+          p.x,
+          p.y,
+          p.w,
+          p.h,
+          4,
+          safe ? "rgba(56, 134, 132, 0.85)" : "rgba(44, 58, 66, 0.9)",
+          safe ? "#b8fff0" : "rgba(211, 174, 112, 0.62)",
+        );
+      } else {
+        roundedRect(
+          p.x,
+          p.y,
+          p.w,
+          p.h,
+          4,
+          "rgba(36, 49, 57, 0.92)",
+          "rgba(211, 174, 112, 0.36)",
+        );
+        context.fillStyle = "rgba(232, 210, 168, 0.38)";
+        context.fillRect(p.x + 3, p.y + 1, p.w - 6, 1.5);
+      }
+
+      if (showFullBounds) {
+        context.strokeStyle = "rgba(145, 229, 220, 0.55)";
+        context.lineWidth = 1;
+        context.setLineDash([4, 3]);
+        context.strokeRect(p.x, p.y, p.w, p.h);
+      }
+      context.restore();
+    });
+
+    // Solid studio obstacles (inkstone, scroll stand, brush pot)
+    STUDIO_OBSTACLES.forEach((obs) => {
+      context.save();
+      const grad = context.createLinearGradient(obs.x, obs.y, obs.x, obs.y + obs.h);
+      grad.addColorStop(0, "#464038");
+      grad.addColorStop(1, "#232a30");
+      roundedRect(obs.x, obs.y, obs.w, obs.h, 5, grad, "rgba(211, 174, 112, 0.5)");
+      if (obs.id === "inkstone") {
+        // Glossy ink pool recessed into top of inkstone
+        roundedRect(obs.x + 5, obs.y + 3, obs.w - 10, 6, 3, "rgba(16, 28, 34, 0.95)", "rgba(145, 229, 220, 0.38)");
+      } else if (obs.id === "scroll_stand") {
+        // Gold-capped vertical scroll rod
+        context.fillStyle = "#c9a86d";
+        context.fillRect(obs.x + obs.w / 2 - 2, obs.y - 6, 4, 8);
+      } else if (obs.id === "brush_pot") {
+        // Angled brush handle peeking out of pot
+        context.strokeStyle = "#d8c191";
+        context.lineWidth = 2.5;
+        context.lineCap = "round";
+        context.beginPath();
+        context.moveTo(obs.x + 9, obs.y + 2);
+        context.lineTo(obs.x + 15, obs.y - 8);
+        context.stroke();
+      }
+      if (showFullBounds) {
+        context.strokeStyle = "rgba(255, 126, 103, 0.65)";
+        context.lineWidth = 1.2;
+        context.setLineDash([3, 3]);
+        context.strokeRect(obs.x, obs.y, obs.w, obs.h);
+      }
+      context.restore();
+    });
+  }
+
+  function drawPlayer(time) {
+    if (!player) {
+      return;
+    }
+    const isHurt = player.hurtFlash > 0.05;
+    const bob = player.grounded && Math.abs(player.vx) < 12 ? Math.sin(time * 0.005) * 1.1 : 0;
+    const stretchY = 1 + player.squash;
+    const stretchX = 1 - player.squash * 0.55;
+    const crouchScale = player.crouching ? 0.78 : 1;
+
+    context.save();
+
+    // Flowing calligraphy ink scarf ribbon behind the figure
+    if (player.scarf.length > 1) {
+      context.save();
+      context.lineCap = "round";
+      context.lineJoin = "round";
+      context.strokeStyle = isHurt ? COLORS.coral : COLORS.cyan;
+      context.globalAlpha = 0.85;
+      context.lineWidth = 3.2;
+      context.shadowColor = isHurt ? COLORS.coral : COLORS.cyan;
+      context.shadowBlur = 7;
+      context.beginPath();
+      context.moveTo(player.scarf[0].x, player.scarf[0].y);
+      for (let i = 1; i < player.scarf.length; i += 1) {
+        context.lineTo(player.scarf[i].x, player.scarf[i].y);
+      }
+      context.stroke();
+      context.restore();
+    }
+
+    // Soft contact shadow on surface
+    if (player.grounded) {
+      context.fillStyle = "rgba(8, 13, 18, 0.45)";
+      context.beginPath();
+      context.ellipse(player.x, player.y + player.h, 8, 2.5, 0, 0, Math.PI * 2);
+      context.fill();
+    }
+
+    // Defensive halo when safely deflected from spinning gear teeth
+    if (isHurt) {
+      context.save();
+      context.strokeStyle = `rgba(255, 126, 103, ${player.hurtFlash})`;
+      context.lineWidth = 2;
+      context.beginPath();
+      context.arc(player.x, player.y + player.h * 0.5, 17, 0, Math.PI * 2);
+      context.stroke();
+      context.restore();
+    }
+
+    // Character body pivot at feet
+    context.translate(player.x, player.y + player.h);
+    context.scale(stretchX, stretchY * crouchScale);
+    if (Math.abs(player.vx) > 25) {
+      context.rotate(Math.max(-0.14, Math.min(0.14, player.vx * 0.0006)));
+    }
+
+    // Animated ink-brush stepping feet
+    const swing = player.grounded && Math.abs(player.vx) > 15 ? Math.sin(player.runPhase) * 4.2 : 0;
+    context.strokeStyle = isHurt ? COLORS.coral : COLORS.inkLight;
+    context.lineWidth = 2.6;
+    context.lineCap = "round";
+    context.beginPath();
+    context.moveTo(-3.5, -5);
+    context.lineTo(-3.5 + swing, -1);
+    context.moveTo(3.5, -5);
+    context.lineTo(3.5 - swing, -1);
+    context.stroke();
+
+    // Tapered living ink-drop cloak/body
+    context.beginPath();
+    context.moveTo(-7.5, -4);
+    context.quadraticCurveTo(-8.5, -14 + bob, -4.5, -19 + bob);
+    context.lineTo(4.5, -19 + bob);
+    context.quadraticCurveTo(8.5, -14 + bob, 7.5, -4);
+    context.closePath();
+    const cloakGrad = context.createLinearGradient(0, -19, 0, -4);
+    cloakGrad.addColorStop(0, isHurt ? "#6c3633" : "#1c2832");
+    cloakGrad.addColorStop(1, isHurt ? "#462223" : "#0e151b");
+    context.fillStyle = cloakGrad;
+    context.fill();
+    context.strokeStyle = isHurt ? COLORS.coral : COLORS.gold;
+    context.lineWidth = 1.4;
+    context.stroke();
+
+    // Round ink-drop head with gentle floating rim highlight
+    context.beginPath();
+    context.arc(0, -22.5 + bob, 6.5, 0, Math.PI * 2);
+    context.fillStyle = isHurt ? "#5e2d2b" : "#131c24";
+    context.fill();
+    context.strokeStyle = isHurt ? COLORS.coral : COLORS.inkLight;
+    context.lineWidth = 1.5;
+    context.stroke();
+
+    // Tiny calligraphy brush-tip tuft on top of head
+    context.beginPath();
+    context.moveTo(0, -28.5 + bob);
+    context.quadraticCurveTo(-player.facing * 4, -32.5 + bob, -player.facing * 5.5, -30.5 + bob);
+    context.strokeStyle = isHurt ? COLORS.coral : COLORS.gold;
+    context.lineWidth = 2;
+    context.stroke();
+
+    // Expressive glowing eyes facing movement direction
+    const blinking = Math.sin(time * 0.0022) > 0.985;
+    const eyeShift = player.facing * 2.2;
+    context.fillStyle = isHurt ? "#ffd2c7" : "#d8fff8";
+    if (blinking) {
+      context.fillRect(eyeShift - 2.6, -23 + bob, 2.2, 1);
+      context.fillRect(eyeShift + 0.6, -23 + bob, 2.2, 1);
+    } else {
+      context.beginPath();
+      context.arc(eyeShift - 1.8, -22.8 + bob, 1.3, 0, Math.PI * 2);
+      context.arc(eyeShift + 1.8, -22.8 + bob, 1.3, 0, Math.PI * 2);
+      context.fill();
+    }
+    context.restore();
+
+    // Full telemetry AABB box when BOUNDS overlay is active
+    if (showFullBounds) {
+      context.save();
+      context.strokeStyle = isHurt ? COLORS.coral : "#b8fff0";
+      context.lineWidth = 1.2;
+      context.setLineDash([3, 3]);
+      context.strokeRect(player.x - player.w / 2, player.y, player.w, player.h);
+      context.setLineDash([]);
+      context.fillStyle = "#d8ffff";
+      context.font = "600 8px 'Segoe UI', sans-serif";
+      context.textAlign = "center";
+      context.fillText("INK FIGURE", player.x, player.y - 9);
+      context.restore();
+    }
+  }
+
   function drawAllGears(time) {
     drawArenaBoundaries();
+    drawStudioEnvironment();
     gears.forEach((gear) => drawGear(gear, time));
+    drawPlayer(time);
     drawGearEffects();
   }
 
@@ -2472,8 +2998,8 @@
     context.textAlign = "center";
     context.fillStyle = COLORS.muted;
     context.font = "10px 'Segoe UI', sans-serif";
-    context.fillText("ARROWS SELECT  ·  ENTER TURN  ·  A / D AIM  ·  SPACE FLASH  ·  C CROSS  ·  G BOOST  ·  B BOUNDS  ·  P PAUSE", 500, 580);
-    context.fillText("CLICK GEAR TO BOOST  ·  DBL-CLICK REVERSE  ·  SCROLL SPEED  ·  DRAG TO COLLIDE & MESH", 500, 596);
+    context.fillText("WASD MOVE  ·  Q / E AIM  ·  ARROWS + ENTER TURN  ·  SPACE FLASH  ·  C CROSS  ·  G BOOST  ·  B BOUNDS  ·  P PAUSE", 500, 580);
+    context.fillText("JUMP OVER INKSTONE & SPINNING GEARS  ·  FREEZE TARGET TO CROSS SAFE GAP  ·  CLICK/DRAG GEARS & EMITTER", 500, 596);
 
     roundedRect(
       106,
@@ -2573,6 +3099,7 @@
     const dt = lastFrameTime ? Math.min(0.05, Math.max(0.001, (time - lastFrameTime) / 1000)) : 1 / 60;
     lastFrameTime = time;
     updateGearPhysics(dt, time);
+    updatePlayer(dt, time);
     screenShake = Math.max(0, screenShake - dt * 26);
     frameGlow.strength = Math.max(0, frameGlow.strength - dt * 1.6);
 
@@ -2616,6 +3143,7 @@
 
   function returnToMenu() {
     gameActive = false;
+    keysHeld.clear();
     gameShell.classList.remove("is-playing");
     mainMenu.classList.remove("is-leaving");
     instructionsPanel.hidden = true;
@@ -3067,8 +3595,20 @@
     },
     { passive: false },
   );
+  window.addEventListener("blur", () => {
+    keysHeld.clear();
+  });
+  window.addEventListener("keyup", (event) => {
+    keysHeld.delete(event.key.toLowerCase());
+  });
   window.addEventListener("keydown", (event) => {
     if (!gameActive) {
+      return;
+    }
+    const lower = event.key.toLowerCase();
+    if (lower === "w" || lower === "a" || lower === "s" || lower === "d") {
+      keysHeld.add(lower);
+      event.preventDefault();
       return;
     }
     const directions = {
@@ -3080,7 +3620,7 @@
     if (Object.prototype.hasOwnProperty.call(directions, event.key)) {
       moveSelection(directions[event.key]);
       event.preventDefault();
-    } else if (event.key === "Enter" || event.key.toLowerCase() === "e") {
+    } else if (event.key === "Enter") {
       if (!event.repeat) {
         rotateSelectedTile();
       }
@@ -3090,19 +3630,19 @@
         triggerFlash();
       }
       event.preventDefault();
-    } else if (event.key.toLowerCase() === "a" && !event.repeat) {
+    } else if (lower === "q" && !event.repeat) {
       adjustAim(-1);
-    } else if (event.key.toLowerCase() === "d" && !event.repeat) {
+    } else if (lower === "e" && !event.repeat) {
       adjustAim(1);
-    } else if (event.key.toLowerCase() === "c" && !event.repeat) {
+    } else if (lower === "c" && !event.repeat) {
       attemptCrossing();
-    } else if (event.key.toLowerCase() === "g" && !event.repeat) {
+    } else if (lower === "g" && !event.repeat) {
       boostAllGears();
-    } else if (event.key.toLowerCase() === "b" && !event.repeat) {
+    } else if (lower === "b" && !event.repeat) {
       toggleBoundsOverlay();
-    } else if (event.key.toLowerCase() === "p" && !event.repeat) {
+    } else if (lower === "p" && !event.repeat) {
       toggleGearsPaused();
-    } else if (event.key.toLowerCase() === "r" && !event.repeat) {
+    } else if (lower === "r" && !event.repeat) {
       resetPuzzle();
     }
   });
