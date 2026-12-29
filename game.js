@@ -1,0 +1,436 @@
+(() => {
+  "use strict";
+
+  const canvas = document.querySelector("#game");
+  const context = canvas.getContext("2d");
+  const WIDTH = 1000;
+  const HEIGHT = 720;
+  const GRID_SIZE = 5;
+  const TILE_SIZE = 76;
+  const TILE_GAP = 10;
+  const GRID_X = 285;
+  const GRID_Y = 220;
+  const COLORS = {
+    ink: "#d8c8a4",
+    inkLight: "#f2e4c4",
+    muted: "#87939a",
+    gold: "#f0bf68",
+    cyan: "#91e5dc",
+    tile: "#202d36",
+    tileHover: "#293943",
+  };
+  const NORTH = 0;
+  const EAST = 1;
+  const SOUTH = 2;
+  const WEST = 3;
+  const opposite = (direction) => (direction + 2) % 4;
+  const step = [
+    { row: -1, column: 0 },
+    { row: 0, column: 1 },
+    { row: 1, column: 0 },
+    { row: 0, column: -1 },
+  ];
+
+  const route = [
+    { row: 2, column: 0, exits: [WEST, NORTH] },
+    { row: 1, column: 0, exits: [SOUTH, EAST] },
+    { row: 1, column: 1, exits: [WEST, NORTH] },
+    { row: 0, column: 1, exits: [SOUTH, EAST] },
+    { row: 0, column: 2, exits: [WEST, EAST] },
+    { row: 0, column: 3, exits: [WEST, SOUTH] },
+    { row: 1, column: 3, exits: [NORTH, EAST] },
+    { row: 1, column: 4, exits: [WEST, SOUTH] },
+    { row: 2, column: 4, exits: [NORTH, EAST] },
+  ];
+
+  let tiles = [];
+  let moves = 0;
+  let won = false;
+  let lastPointer = { x: -1, y: -1 };
+  let scale = 1;
+  let offsetX = 0;
+  let offsetY = 0;
+
+  function rotate(direction, turns) {
+    return (direction + turns + 4) % 4;
+  }
+
+  function resetPuzzle() {
+    tiles = Array.from({ length: GRID_SIZE }, () =>
+      Array.from({ length: GRID_SIZE }, () => null),
+    );
+    route.forEach(({ row, column, exits }) => {
+      let turns = Math.floor(Math.random() * 3) + 1;
+      tiles[row][column] = {
+        exits: exits.map((direction) => rotate(direction, turns)),
+        target: exits,
+      };
+    });
+    moves = 0;
+    won = false;
+  }
+
+  function getTileCenter(row, column) {
+    return {
+      x: GRID_X + column * (TILE_SIZE + TILE_GAP) + TILE_SIZE / 2,
+      y: GRID_Y + row * (TILE_SIZE + TILE_GAP) + TILE_SIZE / 2,
+    };
+  }
+
+  function getOpenings(row, column) {
+    const tile = tiles[row] && tiles[row][column];
+    return tile ? tile.exits : [];
+  }
+
+  function hasWon() {
+    let row = 2;
+    let column = 0;
+    let enteringFrom = WEST;
+    const visited = new Set();
+
+    while (true) {
+      const key = `${row},${column}`;
+      const tile = tiles[row] && tiles[row][column];
+      if (!tile || visited.has(key) || !tile.exits.includes(enteringFrom)) {
+        return false;
+      }
+      visited.add(key);
+
+      const leaving = tile.exits.find((direction) => direction !== enteringFrom);
+      if (leaving === undefined) {
+        return false;
+      }
+      if (row === 2 && column === 4 && leaving === EAST) {
+        return true;
+      }
+
+      const next = step[leaving];
+      const nextRow = row + next.row;
+      const nextColumn = column + next.column;
+      if (nextRow < 0 || nextRow >= GRID_SIZE || nextColumn < 0 || nextColumn >= GRID_SIZE) {
+        return false;
+      }
+      if (!getOpenings(nextRow, nextColumn).includes(opposite(leaving))) {
+        return false;
+      }
+      row = nextRow;
+      column = nextColumn;
+      enteringFrom = opposite(leaving);
+    }
+  }
+
+  function resizeCanvas() {
+    const bounds = canvas.getBoundingClientRect();
+    const pixelRatio = window.devicePixelRatio || 1;
+    canvas.width = Math.round(bounds.width * pixelRatio);
+    canvas.height = Math.round(bounds.height * pixelRatio);
+    context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+    scale = Math.min(bounds.width / WIDTH, bounds.height / HEIGHT);
+    offsetX = (bounds.width - WIDTH * scale) / 2;
+    offsetY = (bounds.height - HEIGHT * scale) / 2;
+  }
+
+  function roundedRect(x, y, width, height, radius, fill, stroke) {
+    context.beginPath();
+    context.roundRect(x, y, width, height, radius);
+    if (fill) {
+      context.fillStyle = fill;
+      context.fill();
+    }
+    if (stroke) {
+      context.strokeStyle = stroke;
+      context.stroke();
+    }
+  }
+
+  function drawBackground(time) {
+    const gradient = context.createLinearGradient(0, 0, WIDTH, HEIGHT);
+    gradient.addColorStop(0, "#101820");
+    gradient.addColorStop(0.55, "#18232b");
+    gradient.addColorStop(1, "#101820");
+    context.fillStyle = gradient;
+    context.fillRect(0, 0, WIDTH, HEIGHT);
+
+    const glowX = 500 + Math.cos(time * 0.00022) * 270;
+    const glowY = 330 + Math.sin(time * 0.00025) * 160;
+    const glow = context.createRadialGradient(glowX, glowY, 20, glowX, glowY, 430);
+    glow.addColorStop(0, "rgba(87, 151, 145, 0.10)");
+    glow.addColorStop(1, "rgba(87, 151, 145, 0)");
+    context.fillStyle = glow;
+    context.fillRect(0, 0, WIDTH, HEIGHT);
+
+    context.strokeStyle = "rgba(225, 210, 178, 0.035)";
+    context.lineWidth = 1;
+    for (let x = 26; x < WIDTH; x += 44) {
+      context.beginPath();
+      context.moveTo(x, 0);
+      context.lineTo(x, HEIGHT);
+      context.stroke();
+    }
+    for (let y = 20; y < HEIGHT; y += 44) {
+      context.beginPath();
+      context.moveTo(0, y);
+      context.lineTo(WIDTH, y);
+      context.stroke();
+    }
+  }
+
+  function drawFrame() {
+    context.save();
+    context.shadowColor = "rgba(0, 0, 0, 0.28)";
+    context.shadowBlur = 36;
+    roundedRect(78, 42, 844, 636, 28, "rgba(24, 35, 44, 0.92)");
+    context.restore();
+
+    context.strokeStyle = "rgba(233, 217, 184, 0.12)";
+    context.lineWidth = 1;
+    roundedRect(78.5, 42.5, 843, 635, 28, null, context.strokeStyle);
+    context.fillStyle = "rgba(233, 217, 184, 0.08)";
+    context.fillRect(112, 134, 776, 1);
+  }
+
+  function drawHeader(time) {
+    context.textAlign = "left";
+    context.fillStyle = COLORS.gold;
+    context.font = "600 11px 'Segoe UI', sans-serif";
+    context.letterSpacing = "3px";
+    context.fillText("A LIGHT-ROUTING PUZZLE", 122, 82);
+    context.letterSpacing = "0px";
+
+    context.fillStyle = COLORS.inkLight;
+    context.font = "600 32px Georgia, serif";
+    context.fillText("Calligraphy Stroboscope", 120, 119);
+
+    context.fillStyle = COLORS.muted;
+    context.font = "13px 'Segoe UI', sans-serif";
+    context.fillText("Turn the ink. Let the light find its way.", 121, 159);
+
+    const pulse = 0.45 + (Math.sin(time * 0.004) + 1) * 0.2;
+    context.globalAlpha = pulse;
+    context.fillStyle = COLORS.cyan;
+    context.beginPath();
+    context.arc(853, 84, 4, 0, Math.PI * 2);
+    context.fill();
+    context.globalAlpha = 1;
+    context.fillStyle = COLORS.muted;
+    context.font = "600 10px 'Segoe UI', sans-serif";
+    context.textAlign = "right";
+    context.letterSpacing = "2px";
+    context.fillText("STROBE ACTIVE", 878, 88);
+    context.letterSpacing = "0px";
+    context.textAlign = "left";
+  }
+
+  function drawTile(row, column) {
+    const x = GRID_X + column * (TILE_SIZE + TILE_GAP);
+    const y = GRID_Y + row * (TILE_SIZE + TILE_GAP);
+    const tile = tiles[row][column];
+    const hovering = lastPointer.x >= x && lastPointer.x <= x + TILE_SIZE
+      && lastPointer.y >= y && lastPointer.y <= y + TILE_SIZE;
+
+    roundedRect(
+      x,
+      y + 3,
+      TILE_SIZE,
+      TILE_SIZE,
+      13,
+      tile ? (hovering ? COLORS.tileHover : COLORS.tile) : "rgba(32, 45, 54, 0.37)",
+      tile ? "rgba(238, 221, 188, 0.12)" : "rgba(238, 221, 188, 0.035)",
+    );
+    if (!tile) {
+      context.strokeStyle = "rgba(216, 200, 164, 0.13)";
+      context.lineWidth = 2;
+      context.beginPath();
+      context.moveTo(x + 25, y + 48);
+      context.quadraticCurveTo(x + 37, y + 17, x + 53, y + 31);
+      context.stroke();
+      return;
+    }
+
+    const center = getTileCenter(row, column);
+    const active = won || tile.exits.every((direction) => tile.target.includes(direction));
+    const inkColor = active ? COLORS.cyan : COLORS.ink;
+    context.save();
+    context.lineCap = "round";
+    context.lineJoin = "round";
+    context.strokeStyle = inkColor;
+    context.lineWidth = 9;
+    context.shadowColor = active ? "rgba(145, 229, 220, 0.72)" : "rgba(240, 191, 104, 0.18)";
+    context.shadowBlur = active ? 16 : 5;
+
+    tile.exits.forEach((direction) => {
+      const vector = step[direction];
+      context.beginPath();
+      context.moveTo(center.x - vector.column * 21, center.y - vector.row * 21);
+      context.quadraticCurveTo(
+        center.x + vector.column * 2 + (direction === NORTH || direction === SOUTH ? 4 : 0),
+        center.y + vector.row * 2 + (direction === EAST || direction === WEST ? -4 : 0),
+        center.x + vector.column * 27,
+        center.y + vector.row * 27,
+      );
+      context.stroke();
+    });
+
+    context.fillStyle = COLORS.inkLight;
+    context.shadowBlur = active ? 18 : 7;
+    context.beginPath();
+    context.arc(center.x, center.y, 5, 0, Math.PI * 2);
+    context.fill();
+    context.restore();
+
+    if (hovering) {
+      context.fillStyle = "rgba(240, 191, 104, 0.82)";
+      context.font = "600 9px 'Segoe UI', sans-serif";
+      context.textAlign = "center";
+      context.fillText("↻", x + TILE_SIZE - 12, y + 15);
+      context.textAlign = "left";
+    }
+  }
+
+  function drawEndpoints(time) {
+    const start = getTileCenter(2, 0);
+    const end = getTileCenter(2, 4);
+    const pulse = 0.75 + Math.sin(time * 0.005) * 0.18;
+
+    context.save();
+    context.lineWidth = 2;
+    context.strokeStyle = `rgba(145, 229, 220, ${pulse})`;
+    context.fillStyle = "rgba(145, 229, 220, 0.1)";
+    [start, end].forEach((point) => {
+      context.beginPath();
+      context.arc(point.x, point.y, 7 + Math.sin(time * 0.004) * 1.5, 0, Math.PI * 2);
+      context.fill();
+      context.stroke();
+    });
+
+    context.strokeStyle = "rgba(145, 229, 220, 0.38)";
+    context.lineWidth = 1.5;
+    context.beginPath();
+    context.moveTo(start.x - 42, start.y);
+    context.lineTo(start.x - 29, start.y);
+    context.moveTo(end.x + 29, end.y);
+    context.lineTo(end.x + 42, end.y);
+    context.stroke();
+
+    context.fillStyle = COLORS.cyan;
+    context.font = "600 9px 'Segoe UI', sans-serif";
+    context.textAlign = "right";
+    context.letterSpacing = "1px";
+    context.fillText("SOURCE", start.x - 50, start.y + 3);
+    context.textAlign = "left";
+    context.fillText("LANTERN", end.x + 50, end.y + 3);
+    context.letterSpacing = "0px";
+    context.restore();
+  }
+
+  function drawFooter() {
+    context.textAlign = "center";
+    context.fillStyle = COLORS.muted;
+    context.font = "13px 'Segoe UI', sans-serif";
+    context.fillText("Click a lit tile to turn its stroke clockwise", 500, 598);
+
+    context.fillStyle = "rgba(216, 200, 164, 0.16)";
+    roundedRect(424, 618, 152, 36, 18, "rgba(32, 45, 54, 0.7)");
+    context.fillStyle = COLORS.ink;
+    context.font = "600 11px 'Segoe UI', sans-serif";
+    context.fillText(`TURNS  ${String(moves).padStart(2, "0")}`, 500, 641);
+
+    roundedRect(790, 610, 94, 38, 12, "rgba(240, 191, 104, 0.1)", "rgba(240, 191, 104, 0.35)");
+    context.fillStyle = COLORS.gold;
+    context.font = "600 11px 'Segoe UI', sans-serif";
+    context.fillText("RESHUFFLE", 837, 634);
+    context.textAlign = "left";
+
+    if (won) {
+      context.fillStyle = "rgba(12, 21, 26, 0.74)";
+      roundedRect(300, 316, 400, 118, 20, "rgba(12, 21, 26, 0.86)", "rgba(145, 229, 220, 0.58)");
+      context.textAlign = "center";
+      context.fillStyle = COLORS.cyan;
+      context.font = "600 12px 'Segoe UI', sans-serif";
+      context.letterSpacing = "3px";
+      context.fillText("THE LIGHT IS ALIGNED", 500, 356);
+      context.letterSpacing = "0px";
+      context.fillStyle = COLORS.inkLight;
+      context.font = "24px Georgia, serif";
+      context.fillText("A beautiful connection.", 500, 394);
+      context.fillStyle = COLORS.muted;
+      context.font = "12px 'Segoe UI', sans-serif";
+      context.fillText("Reshuffle for another arrangement", 500, 417);
+      context.textAlign = "left";
+    }
+  }
+
+  function draw(time) {
+    const bounds = canvas.getBoundingClientRect();
+    context.clearRect(0, 0, bounds.width, bounds.height);
+    context.save();
+    context.translate(offsetX, offsetY);
+    context.scale(scale, scale);
+    drawBackground(time);
+    drawFrame();
+    drawHeader(time);
+    for (let row = 0; row < GRID_SIZE; row += 1) {
+      for (let column = 0; column < GRID_SIZE; column += 1) {
+        drawTile(row, column);
+      }
+    }
+    drawEndpoints(time);
+    drawFooter();
+    context.restore();
+    window.requestAnimationFrame(draw);
+  }
+
+  function toDesignCoordinates(event) {
+    const bounds = canvas.getBoundingClientRect();
+    return {
+      x: (event.clientX - bounds.left - offsetX) / scale,
+      y: (event.clientY - bounds.top - offsetY) / scale,
+    };
+  }
+
+  function handlePointerMove(event) {
+    lastPointer = toDesignCoordinates(event);
+  }
+
+  function handlePointerDown(event) {
+    const point = toDesignCoordinates(event);
+    const resetButton = point.x >= 790 && point.x <= 884 && point.y >= 610 && point.y <= 648;
+    if (resetButton) {
+      resetPuzzle();
+      return;
+    }
+
+    const column = Math.floor((point.x - GRID_X) / (TILE_SIZE + TILE_GAP));
+    const row = Math.floor((point.y - GRID_Y) / (TILE_SIZE + TILE_GAP));
+    if (row < 0 || row >= GRID_SIZE || column < 0 || column >= GRID_SIZE) {
+      return;
+    }
+    const tileX = GRID_X + column * (TILE_SIZE + TILE_GAP);
+    const tileY = GRID_Y + row * (TILE_SIZE + TILE_GAP);
+    if (point.x > tileX + TILE_SIZE || point.y > tileY + TILE_SIZE || !tiles[row][column] || won) {
+      return;
+    }
+
+    tiles[row][column].exits = tiles[row][column].exits.map((direction) => rotate(direction, 1));
+    moves += 1;
+    won = hasWon();
+  }
+
+  canvas.addEventListener("pointermove", handlePointerMove);
+  canvas.addEventListener("pointerdown", handlePointerDown);
+  canvas.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      handlePointerDown({
+        clientX: canvas.getBoundingClientRect().left + (837 * scale + offsetX),
+        clientY: canvas.getBoundingClientRect().top + (629 * scale + offsetY),
+      });
+      event.preventDefault();
+    }
+  });
+  window.addEventListener("resize", resizeCanvas);
+
+  canvas.tabIndex = 0;
+  resizeCanvas();
+  resetPuzzle();
+  window.requestAnimationFrame(draw);
+})();
