@@ -21,6 +21,7 @@
   const TILE_GAP = 10;
   const GRID_X = 285;
   const GRID_Y = 220;
+  const FLASH_DURATION = 320;
   const COLORS = {
     ink: "#d8c8a4",
     inkLight: "#f2e4c4",
@@ -63,6 +64,8 @@
   let offsetY = 0;
   let selectedLevel = 0;
   let gameActive = false;
+  let selectedCell = { row: 2, column: 0 };
+  let flashUntil = 0;
 
   function rotate(direction, turns) {
     return (direction + turns + 4) % 4;
@@ -82,6 +85,8 @@
     });
     moves = 0;
     won = false;
+    selectedCell = { row: 2, column: 0 };
+    flashUntil = 0;
   }
 
   function getTileCenter(row, column) {
@@ -219,7 +224,8 @@
     context.font = "13px 'Segoe UI', sans-serif";
     context.fillText("Turn the ink. Let the light find its way.", 121, 159);
 
-    const pulse = 0.45 + (Math.sin(time * 0.004) + 1) * 0.2;
+    const flashing = time < flashUntil;
+    const pulse = flashing ? 1 : 0.45 + (Math.sin(time * 0.004) + 1) * 0.2;
     context.globalAlpha = pulse;
     context.fillStyle = COLORS.cyan;
     context.beginPath();
@@ -230,7 +236,7 @@
     context.font = "600 10px 'Segoe UI', sans-serif";
     context.textAlign = "right";
     context.letterSpacing = "2px";
-    context.fillText("STROBE ACTIVE", 878, 88);
+    context.fillText(flashing ? "FLASHING" : "STROBE READY", 878, 88);
     context.letterSpacing = "0px";
     context.textAlign = "left";
   }
@@ -251,6 +257,15 @@
       tile ? (hovering ? COLORS.tileHover : COLORS.tile) : "rgba(32, 45, 54, 0.37)",
       tile ? "rgba(238, 221, 188, 0.12)" : "rgba(238, 221, 188, 0.035)",
     );
+    if (selectedCell.row === row && selectedCell.column === column) {
+      context.save();
+      context.strokeStyle = COLORS.gold;
+      context.lineWidth = 2;
+      context.shadowColor = "rgba(240, 191, 104, 0.35)";
+      context.shadowBlur = 12;
+      roundedRect(x + 2, y + 5, TILE_SIZE - 4, TILE_SIZE - 4, 11, null, context.strokeStyle);
+      context.restore();
+    }
     if (!tile) {
       context.strokeStyle = "rgba(216, 200, 164, 0.13)";
       context.lineWidth = 2;
@@ -337,17 +352,50 @@
     context.restore();
   }
 
+  function drawStrobeFlash(time) {
+    const remaining = flashUntil - time;
+    if (remaining <= 0) {
+      return;
+    }
+
+    const progress = 1 - remaining / FLASH_DURATION;
+    const fade = remaining / FLASH_DURATION;
+    const source = getTileCenter(selectedCell.row, selectedCell.column);
+    context.save();
+    context.fillStyle = `rgba(242, 229, 198, ${0.12 * fade})`;
+    context.fillRect(88, 52, 824, 616);
+    context.strokeStyle = `rgba(145, 229, 220, ${0.75 * fade})`;
+    context.lineWidth = 3;
+    context.shadowColor = COLORS.cyan;
+    context.shadowBlur = 20;
+    context.beginPath();
+    context.arc(source.x, source.y, 12 + progress * 235, 0, Math.PI * 2);
+    context.stroke();
+    context.strokeStyle = `rgba(240, 191, 104, ${0.58 * fade})`;
+    context.lineWidth = 1.5;
+    context.beginPath();
+    context.arc(source.x, source.y, 8 + progress * 165, 0, Math.PI * 2);
+    context.stroke();
+    context.restore();
+  }
+
   function drawFooter() {
     context.textAlign = "center";
     context.fillStyle = COLORS.muted;
-    context.font = "13px 'Segoe UI', sans-serif";
-    context.fillText("Click a lit tile to turn its stroke clockwise", 500, 598);
+    context.font = "11px 'Segoe UI', sans-serif";
+    context.fillText("ARROWS SELECT  ·  ENTER TURN  ·  SPACE STROBE  ·  CLICK A SHUTTER TO TURN", 500, 590);
 
     context.fillStyle = "rgba(216, 200, 164, 0.16)";
     roundedRect(424, 618, 152, 36, 18, "rgba(32, 45, 54, 0.7)");
     context.fillStyle = COLORS.ink;
     context.font = "600 11px 'Segoe UI', sans-serif";
     context.fillText(`TURNS  ${String(moves).padStart(2, "0")}`, 500, 641);
+
+    const flashing = performance.now() < flashUntil;
+    roundedRect(665, 610, 110, 38, 12, "rgba(145, 229, 220, 0.1)", "rgba(145, 229, 220, 0.38)");
+    context.fillStyle = flashing ? COLORS.cyan : "#b4d7cf";
+    context.font = "600 10px 'Segoe UI', sans-serif";
+    context.fillText(flashing ? "FLASHING" : "FLASH · SPACE", 720, 634);
 
     roundedRect(790, 610, 94, 38, 12, "rgba(240, 191, 104, 0.1)", "rgba(240, 191, 104, 0.35)");
     context.fillStyle = COLORS.gold;
@@ -392,6 +440,7 @@
       }
     }
     drawEndpoints(time);
+    drawStrobeFlash(time);
     drawFooter();
     context.restore();
     if (gameActive) {
@@ -475,11 +524,48 @@
     lastPointer = toDesignCoordinates(event);
   }
 
+  function triggerFlash() {
+    flashUntil = performance.now() + FLASH_DURATION;
+  }
+
+  function rotateSelectedTile() {
+    const tile = tiles[selectedCell.row] && tiles[selectedCell.row][selectedCell.column];
+    if (!tile || won) {
+      return;
+    }
+    tile.exits = tile.exits.map((direction) => rotate(direction, 1));
+    moves += 1;
+    won = hasWon();
+  }
+
+  function moveSelection(direction) {
+    const vector = step[direction];
+    for (let distance = 1; distance < GRID_SIZE; distance += 1) {
+      const row = selectedCell.row + vector.row * distance;
+      const column = selectedCell.column + vector.column * distance;
+      if (row < 0 || row >= GRID_SIZE || column < 0 || column >= GRID_SIZE) {
+        return;
+      }
+      if (tiles[row][column]) {
+        selectedCell = { row, column };
+        return;
+      }
+    }
+  }
+
   function handlePointerDown(event) {
+    if (!gameActive || event.button !== 0) {
+      return;
+    }
     const point = toDesignCoordinates(event);
     const resetButton = point.x >= 790 && point.x <= 884 && point.y >= 610 && point.y <= 648;
+    const flashButton = point.x >= 665 && point.x <= 775 && point.y >= 610 && point.y <= 648;
     if (resetButton) {
       resetPuzzle();
+      return;
+    }
+    if (flashButton) {
+      triggerFlash();
       return;
     }
 
@@ -490,24 +576,41 @@
     }
     const tileX = GRID_X + column * (TILE_SIZE + TILE_GAP);
     const tileY = GRID_Y + row * (TILE_SIZE + TILE_GAP);
-    if (point.x > tileX + TILE_SIZE || point.y > tileY + TILE_SIZE || !tiles[row][column] || won) {
+    if (point.x > tileX + TILE_SIZE || point.y > tileY + TILE_SIZE || !tiles[row][column]) {
       return;
     }
 
-    tiles[row][column].exits = tiles[row][column].exits.map((direction) => rotate(direction, 1));
-    moves += 1;
-    won = hasWon();
+    selectedCell = { row, column };
+    rotateSelectedTile();
   }
 
   canvas.addEventListener("pointermove", handlePointerMove);
   canvas.addEventListener("pointerdown", handlePointerDown);
-  canvas.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" || event.key === " ") {
-      handlePointerDown({
-        clientX: canvas.getBoundingClientRect().left + (837 * scale + offsetX),
-        clientY: canvas.getBoundingClientRect().top + (629 * scale + offsetY),
-      });
+  window.addEventListener("keydown", (event) => {
+    if (!gameActive) {
+      return;
+    }
+    const directions = {
+      ArrowUp: NORTH,
+      ArrowRight: EAST,
+      ArrowDown: SOUTH,
+      ArrowLeft: WEST,
+    };
+    if (Object.prototype.hasOwnProperty.call(directions, event.key)) {
+      moveSelection(directions[event.key]);
       event.preventDefault();
+    } else if (event.key === "Enter" || event.key.toLowerCase() === "e") {
+      if (!event.repeat) {
+        rotateSelectedTile();
+      }
+      event.preventDefault();
+    } else if (event.code === "Space") {
+      if (!event.repeat) {
+        triggerFlash();
+      }
+      event.preventDefault();
+    } else if (event.key.toLowerCase() === "r" && !event.repeat) {
+      resetPuzzle();
     }
   });
   window.addEventListener("resize", resizeCanvas);
