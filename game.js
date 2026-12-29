@@ -736,11 +736,40 @@
 
   function handlePointerMove(event) {
     lastPointer = toDesignCoordinates(event);
+    if (rigDragging && (event.buttons & 1) === 1) {
+      setAimFromPoint(lastPointer);
+    }
+  }
+
+  function announceAim() {
+    const degrees = Math.round((aimAngle * 180) / Math.PI);
+    const angleLabel = `${degrees > 0 ? "+" : ""}${degrees}°`;
+    const aligned = Math.abs(aimAngle) <= TARGET_TOLERANCE;
+    gameStatus.textContent = aligned
+      ? `Aim ${angleLabel}. Target gear aligned; press Space to flash.`
+      : `Aim ${angleLabel}. Adjust toward the target gear.`;
+  }
+
+  function setAimFromPoint(point) {
+    const angle = Math.atan2(point.y - RIG_ORIGIN.y, point.x - RIG_ORIGIN.x);
+    aimAngle = Math.max(-MAX_AIM_ANGLE, Math.min(MAX_AIM_ANGLE, angle));
+    announceAim();
+  }
+
+  function adjustAim(direction) {
+    aimAngle = Math.max(-MAX_AIM_ANGLE, Math.min(MAX_AIM_ANGLE, aimAngle + direction * AIM_STEP));
+    announceAim();
   }
 
   function triggerFlash() {
-    flashUntil = performance.now() + FLASH_DURATION;
-    gameStatus.textContent = "Stroboscope flash activated.";
+    const now = performance.now();
+    flashUntil = now + FLASH_DURATION;
+    if (Math.abs(aimAngle) <= TARGET_TOLERANCE) {
+      gearLitUntil = now + 1400;
+      gameStatus.textContent = "Flash aligned. Target gear illuminated.";
+    } else {
+      gameStatus.textContent = "Stroboscope flash fired. Adjust the aim toward the target gear.";
+    }
   }
 
   function rotateSelectedTile() {
@@ -788,6 +817,17 @@
       return;
     }
 
+    const emitterDistance = Math.hypot(point.x - RIG_ORIGIN.x, point.y - RIG_ORIGIN.y);
+    const overTargetArea = point.x >= 730 && point.x <= 900 && point.y >= 180 && point.y <= 570;
+    if (emitterDistance <= 42 || overTargetArea) {
+      rigDragging = true;
+      if (overTargetArea) {
+        setAimFromPoint(point);
+      }
+      canvas.setPointerCapture(event.pointerId);
+      return;
+    }
+
     const column = Math.floor((point.x - GRID_X) / (TILE_SIZE + TILE_GAP));
     const row = Math.floor((point.y - GRID_Y) / (TILE_SIZE + TILE_GAP));
     if (row < 0 || row >= GRID_SIZE || column < 0 || column >= GRID_SIZE) {
@@ -805,6 +845,12 @@
 
   canvas.addEventListener("pointermove", handlePointerMove);
   canvas.addEventListener("pointerdown", handlePointerDown);
+  canvas.addEventListener("pointerup", () => {
+    rigDragging = false;
+  });
+  canvas.addEventListener("pointercancel", () => {
+    rigDragging = false;
+  });
   window.addEventListener("keydown", (event) => {
     if (!gameActive) {
       return;
@@ -828,6 +874,10 @@
         triggerFlash();
       }
       event.preventDefault();
+    } else if (event.key.toLowerCase() === "a" && !event.repeat) {
+      adjustAim(-1);
+    } else if (event.key.toLowerCase() === "d" && !event.repeat) {
+      adjustAim(1);
     } else if (event.key.toLowerCase() === "r" && !event.repeat) {
       resetPuzzle();
     }
