@@ -9,7 +9,7 @@
   </head>
   <body>
     <main class="game-shell" aria-label="Calligraphy Stroboscope">
-      <canvas id="game" class="game-canvas" aria-label="Interactive Calligraphy Stroboscope studio canvas. Level I guides you through aiming, flashing, freezing the Target Gear, crossing its safe gap, and avoiding cycling ink spills. Use WASD to move and jump, F or click the friction indicator to toggle friction, Q/E to aim, Space to flash, C to cross, arrows and Enter to rotate shutter discs, G to boost gears, B for collision telemetry, and P to pause.">
+      <canvas id="game" class="game-canvas" aria-label="Interactive Calligraphy Stroboscope studio canvas. Level I is a guided tutorial. Level II has split upper and lower lanes with two independent target gears; freeze and cross both safe gaps. Avoid cycling ink spills and use F or click the friction indicator to switch high and zero friction. Use WASD to move and jump, Q/E to aim, Space to flash, C to cross, arrows and Enter to rotate shutter discs, G to boost gears, B for collision telemetry, and P to pause.">
         Your browser does not support HTML canvas.
       </canvas>
       <p id="game-status" class="visually-hidden" aria-live="polite"></p>
@@ -64,7 +64,7 @@
             <li><span>01</span><div><strong>Find the path</strong><small>Follow the connected strokes from the left-hand source.</small></div></li>
             <li><span>02</span><div><strong>Select a shutter</strong><small>Use the arrow keys to move between ink discs.</small></div></li>
             <li><span>03</span><div><strong>Move &amp; aim</strong><small>Use WASD to run, jump, and drop through shelves. Level I guides your aim, flash timing, gear freeze, and safe crossing. Active ink spills arrive after your first successful crossing; wait for them to fade before walking through. Press F or click the Friction pill to toggle High and Zero friction.</small></div></li>
-            <li><span>04</span><div><strong>Freeze &amp; cross the safe gap</strong><small>Watch the highlighted safe boarding gap on the rotating Target Gear. Press Space to freeze it in place, then press C (or click the dock / CROSS button) to cross safely—crossing is blocked while spinning.</small></div></li>
+            <li><span>04</span><div><strong>Freeze &amp; cross the safe gap</strong><small>Watch the highlighted safe boarding gap on a rotating Target Gear. Press Space to freeze it, then press C (or click the dock / CROSS button) to cross safely. Level II requires both independent targets; use Q/E to aim at each lane and watch for cycling ink spills.</small></div></li>
             <li><span>05</span><div><strong>Spin &amp; collide gears</strong><small>Click a gear to boost it, scroll to tune speed, or drag gears to test meshing and collision boundaries. Press G to boost, B for telemetry, or P to pause.</small></div></li>
             <li><span>06</span><div><strong>Light the lantern</strong><small>Connect every stroke along a continuous route to the right.</small></div></li>
           </ol>
@@ -76,13 +76,13 @@
         <div class="menu-dialog level-dialog">
           <p class="dialog-eyebrow">CHOOSE YOUR PRACTICE</p>
           <h2 id="levels-title">Select a level</h2>
-          <p class="dialog-copy">Level I is a guided strobe tutorial with forgiving timing and gradually introduced hazards.</p>
+          <p class="dialog-copy">Level I is a guided strobe tutorial. Level II adds split lanes and two targets; Level III tightens the timing.</p>
           <div class="level-options">
             <button class="level-option is-selected" data-level="0" type="button" aria-pressed="true">
               <span class="level-number">I</span><span class="level-name">Tutorial</span><span class="level-detail">Aim, freeze &amp; cross</span><span class="level-check">✓</span>
             </button>
             <button class="level-option" data-level="1" type="button" aria-pressed="false">
-              <span class="level-number">II</span><span class="level-name">Wandering</span><span class="level-detail">A few turns away</span><span class="level-check">✓</span>
+              <span class="level-number">II</span><span class="level-name">Split Circuit</span><span class="level-detail">Two targets · split lanes</span><span class="level-check">✓</span>
             </button>
             <button class="level-option" data-level="2" type="button" aria-pressed="false">
               <span class="level-number">III</span><span class="level-name">Master's hand</span><span class="level-detail">A deeper tangle</span><span class="level-check">✓</span>
