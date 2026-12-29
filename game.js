@@ -11,10 +11,17 @@
   const selectedLevelLabel = document.querySelector("#selected-level-label");
   const menuReturn = document.querySelector("#menu-return");
   const levels = [
-    { name: "Beginner", minTurns: 1, maxTurns: 1, strokeWindowDeg: 32, perfectDeg: 11, freezeMs: 7500 },
+    { name: "Tutorial", minTurns: 1, maxTurns: 1, strokeWindowDeg: 50, perfectDeg: 18, freezeMs: 12000, gearSpeedFactor: 0.32 },
     { name: "Wandering", minTurns: 1, maxTurns: 2, strokeWindowDeg: 24, perfectDeg: 9, freezeMs: 6000 },
     { name: "Master's hand", minTurns: 1, maxTurns: 3, strokeWindowDeg: 18, perfectDeg: 7, freezeMs: 4500 },
   ];
+  const TUTORIAL_PHASE = {
+    AIM: "aim",
+    FLASH: "flash",
+    CROSS: "cross",
+    SPILLS: "spills",
+    COMPLETE: "complete",
+  };
   const GAME_PHASE = {
     AIMING: "aiming",
     FROZEN: "frozen",
@@ -123,6 +130,8 @@
   let wallFlashes = { left: 0, right: 0, top: 0, bottom: 0, grid: 0, emitter: 0 };
   let lastFrameTime = 0;
   let inkSpillEpoch = 0;
+  let tutorialPhase = TUTORIAL_PHASE.COMPLETE;
+  let tutorialSpillStartedAt = 0;
   let showFullBounds = false;
   let gearsPaused = false;
   let hoveredGear = null;
@@ -177,14 +186,33 @@
     };
   }
 
-  function isInkSpillActive(spill, time) {
-    const elapsed = (time - inkSpillEpoch + spill.phaseMs) % spill.cycleMs;
-    return elapsed >= 0 && elapsed < spill.activeMs;
+  function getInkSpillState(spill, time) {
+    let cycleTime;
+    if (selectedLevel === 0) {
+      if (tutorialPhase !== TUTORIAL_PHASE.SPILLS && tutorialPhase !== TUTORIAL_PHASE.COMPLETE) {
+        return { visible: false, active: false };
+      }
+      const spillIndex = INK_SPILLS.indexOf(spill);
+      if (tutorialPhase === TUTORIAL_PHASE.SPILLS) {
+        const tutorialElapsed = Math.max(0, time - tutorialSpillStartedAt);
+        const visibleCount = Math.min(INK_SPILLS.length, 1 + Math.floor(tutorialElapsed / 7000));
+        if (spillIndex >= visibleCount) {
+          return { visible: false, active: false };
+        }
+        const spillElapsed = Math.max(0, tutorialElapsed - spillIndex * 7000);
+        cycleTime = (spillElapsed + spill.cycleMs - 1800) % spill.cycleMs;
+      } else {
+        cycleTime = (time - tutorialSpillStartedAt + spill.phaseMs) % spill.cycleMs;
+      }
+    } else {
+      cycleTime = (time - inkSpillEpoch + spill.phaseMs) % spill.cycleMs;
+    }
+    return { visible: true, active: cycleTime >= 0 && cycleTime < spill.activeMs };
   }
 
   function resolveInkSpillCollisions(previousX, halfW, time) {
     INK_SPILLS.forEach((spill) => {
-      if (!isInkSpillActive(spill, time)) {
+      if (!getInkSpillState(spill, time).active) {
         return;
       }
       const left = spill.x - spill.radiusX;
@@ -213,6 +241,22 @@
       }
       player.vx = 0;
     });
+  }
+
+  function updateTutorial(time) {
+    if (selectedLevel !== 0) {
+      return;
+    }
+    if (tutorialPhase === TUTORIAL_PHASE.AIM && getStrobeAlignmentState().aimedAtTarget) {
+      tutorialPhase = TUTORIAL_PHASE.FLASH;
+      gameStatus.textContent = "Good aim. Wait for FLASH NOW, then press Space to freeze the Target Gear.";
+    } else if (
+      tutorialPhase === TUTORIAL_PHASE.SPILLS
+      && time - tutorialSpillStartedAt >= INK_SPILLS.length * 7000
+    ) {
+      tutorialPhase = TUTORIAL_PHASE.COMPLETE;
+      gameStatus.textContent = "Tutorial complete. Finish the ink route and time your crossings around the cycling spills.";
+    }
   }
 
   function updatePlayer(dt, time) {
@@ -961,6 +1005,12 @@
     });
 
     gears = [target, relay, drive, pinion, spur, flywheel, escapement];
+    const gearSpeedFactor = levels[selectedLevel].gearSpeedFactor || 1;
+    gears.forEach((gear) => {
+      gear.angularVelocity *= gearSpeedFactor;
+      gear.baseSpeed *= gearSpeedFactor;
+      gear.preFreezeSpeed *= gearSpeedFactor;
+    });
   }
 
   function spawnSparks(x, y, nx, ny, count, color) {
@@ -1051,6 +1101,11 @@
           until: time + 1600,
         };
         gameStatus.textContent = `Safe crossing complete! Total crossings: ${safeCrossings}.`;
+        if (selectedLevel === 0 && tutorialPhase === TUTORIAL_PHASE.CROSS) {
+          tutorialPhase = TUTORIAL_PHASE.SPILLS;
+          tutorialSpillStartedAt = time;
+          gameStatus.textContent = "Nice crossing. One blot will cycle first; wait for its dark stain to fade before walking through.";
+        }
       }
     }
     crossingState.trail.forEach((pt) => {
@@ -1421,13 +1476,22 @@
     flashUntil = 0;
     gearLitUntil = 0;
     aimAngle = 0;
+    if (selectedLevel === 0) {
+      aimAngle = -AIM_STEP * 4;
+      tutorialPhase = TUTORIAL_PHASE.AIM;
+    } else {
+      tutorialPhase = TUTORIAL_PHASE.COMPLETE;
+    }
+    tutorialSpillStartedAt = 0;
     rigDragging = false;
     lastFrameTime = 0;
     inkSpillEpoch = performance.now();
     keysHeld.clear();
     resetGears();
     resetPlayer();
-    gameStatus.textContent = `Puzzle ready. Use WASD to move and avoid active ink spills, F (or click the friction pill) to toggle High/Zero friction, Q/E to aim, Space to flash, and C to cross when frozen.`;
+    gameStatus.textContent = selectedLevel === 0
+      ? "Level I tutorial: use Q/E or drag the emitter to aim at the Target Gear."
+      : `Puzzle ready. Use WASD to move and avoid active ink spills, F (or click the friction pill) to toggle High/Zero friction, Q/E to aim, Space to flash, and C to cross when frozen.`;
   }
 
   function getTileCenter(row, column) {
@@ -1725,6 +1789,44 @@
       fp.y + 16.5,
     );
     context.letterSpacing = "0px";
+    context.textAlign = "left";
+  }
+
+  function drawTutorialPrompt(time) {
+    if (selectedLevel !== 0) {
+      return;
+    }
+
+    let label;
+    let instruction;
+    if (tutorialPhase === TUTORIAL_PHASE.AIM) {
+      label = "LESSON 1 / 4 · AIM";
+      instruction = "Use Q/E or drag the emitter until its beam reaches TARGET GEAR.";
+    } else if (tutorialPhase === TUTORIAL_PHASE.FLASH) {
+      label = "LESSON 2 / 4 · FLASH";
+      instruction = "Watch the timing bar. Press SPACE when it reads FLASH NOW.";
+    } else if (tutorialPhase === TUTORIAL_PHASE.CROSS) {
+      label = "LESSON 3 / 4 · FREEZE & BOARD";
+      instruction = "Wait for GAP OPEN, then press C or click CROSS to cross safely.";
+    } else if (tutorialPhase === TUTORIAL_PHASE.SPILLS) {
+      const spillCount = Math.min(INK_SPILLS.length, 1 + Math.floor((time - tutorialSpillStartedAt) / 7000));
+      label = `LESSON 4 / 4 · INK SPILLS ${spillCount} / 3`;
+      instruction = "Bright ink blocks the floor. Wait for the stain to fade before crossing.";
+    } else {
+      label = "TUTORIAL COMPLETE";
+      instruction = "Finish the ink route and time your crossings around all three cycling spills.";
+    }
+
+    roundedRect(244, 166, 512, 36, 10, "rgba(12, 21, 28, 0.9)", "rgba(145, 229, 220, 0.52)");
+    context.textAlign = "center";
+    context.fillStyle = COLORS.cyan;
+    context.font = "700 8px 'Segoe UI', sans-serif";
+    context.letterSpacing = "1.1px";
+    context.fillText(label, 500, 179);
+    context.fillStyle = COLORS.inkLight;
+    context.font = "10px 'Segoe UI', sans-serif";
+    context.letterSpacing = "0px";
+    context.fillText(instruction, 500, 194);
     context.textAlign = "left";
   }
 
@@ -2891,8 +2993,11 @@
     });
 
     INK_SPILLS.forEach((spill) => {
-      const active = isInkSpillActive(spill, time);
-      const elapsed = (time - inkSpillEpoch + spill.phaseMs) % spill.cycleMs;
+      const spillState = getInkSpillState(spill, time);
+      if (!spillState.visible) {
+        return;
+      }
+      const active = spillState.active;
       const pulse = 0.5 + (Math.sin(time * 0.008 + spill.phaseMs) + 1) * 0.25;
       context.save();
       context.globalAlpha = active ? 0.82 + pulse * 0.16 : 0.09;
@@ -2930,7 +3035,7 @@
           Math.PI * 2,
         );
         context.fill();
-        context.globalAlpha *= Math.max(0.25, 1 - elapsed / spill.activeMs);
+        context.globalAlpha *= 0.6 + pulse * 0.2;
         context.beginPath();
         context.arc(spill.x, spill.y, spill.radiusX + 4 + pulse * 5, 0, Math.PI * 2);
         context.strokeStyle = "rgba(255, 126, 103, 0.42)";
@@ -3482,6 +3587,7 @@
     lastFrameTime = time;
     updateGearPhysics(dt, time);
     updatePlayer(dt, time);
+    updateTutorial(time);
     screenShake = Math.max(0, screenShake - dt * 26);
     frameGlow.strength = Math.max(0, frameGlow.strength - dt * 1.6);
 
@@ -3495,6 +3601,7 @@
     drawBackground(time);
     drawFrame();
     drawHeader(time);
+    drawTutorialPrompt(time);
     drawAimGuide();
     for (let row = 0; row < 3; row += 1) {
       for (let column = 0; column < GRID_SIZE; column += 1) {
@@ -3735,6 +3842,9 @@
           until: now + 1900,
         };
         freezeGearTrain(target, state.gateAngle, now);
+        if (selectedLevel === 0 && tutorialPhase === TUTORIAL_PHASE.FLASH) {
+          tutorialPhase = TUTORIAL_PHASE.CROSS;
+        }
         spawnRipple(state.hit.endpoint.x, state.hit.endpoint.y, 10, state.isPerfect ? COLORS.gold : "#d8ffff");
         spawnFeedback({
           correct: true,
