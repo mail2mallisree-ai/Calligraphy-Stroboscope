@@ -11,9 +11,9 @@
   const selectedLevelLabel = document.querySelector("#selected-level-label");
   const menuReturn = document.querySelector("#menu-return");
   const levels = [
-    { name: "Beginner", minTurns: 1, maxTurns: 1 },
-    { name: "Wandering", minTurns: 1, maxTurns: 2 },
-    { name: "Master's hand", minTurns: 1, maxTurns: 3 },
+    { name: "Beginner", minTurns: 1, maxTurns: 1, strokeWindowDeg: 32, perfectDeg: 11 },
+    { name: "Wandering", minTurns: 1, maxTurns: 2, strokeWindowDeg: 24, perfectDeg: 9 },
+    { name: "Master's hand", minTurns: 1, maxTurns: 3, strokeWindowDeg: 18, perfectDeg: 7 },
   ];
   const WIDTH = 1000;
   const HEIGHT = 720;
@@ -100,6 +100,74 @@
   let dragLastPoint = { x: 0, y: 0 };
   let dragMoved = 0;
   let lastBeamHit = null;
+  let strobeHits = 0;
+  let strobeMisses = 0;
+  let strobeStreak = 0;
+  let strobeBestStreak = 0;
+  let strobeCooldownUntil = 0;
+  let strobeFeedback = null;
+  let capturedStroke = null;
+  let screenShake = 0;
+  let frameGlow = { color: "cyan", strength: 0 };
+
+  function normalizeAngle(angle) {
+    return ((((angle + Math.PI) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) - Math.PI;
+  }
+
+  function getTargetGear() {
+    return gears.find((g) => g.role === "target") || null;
+  }
+
+  function getStrobeAlignmentState() {
+    const hit = castBeamHit();
+    const target = getTargetGear();
+    if (!target) {
+      return {
+        hit,
+        target: null,
+        gateAngle: Math.PI,
+        signedDiff: 0,
+        signedDeg: 0,
+        absDeg: 180,
+        timingSign: 0,
+        windowDeg: levels[selectedLevel].strokeWindowDeg,
+        perfectDeg: levels[selectedLevel].perfectDeg,
+        aimedAtTarget: false,
+        inWindow: false,
+        isPerfect: false,
+        readyToFlash: false,
+      };
+    }
+
+    const gateAngle = Math.atan2(hit.muzzle.y - target.y, hit.muzzle.x - target.x);
+    const signedDiff = normalizeAngle(target.angle - gateAngle);
+    const signedDeg = (signedDiff * 180) / Math.PI;
+    const absDeg = Math.abs(signedDeg);
+    const dir = Math.sign(target.angularVelocity) || 1;
+    const timingSign = signedDiff * dir;
+    const speedGraceDeg = (Math.abs(target.angularVelocity) * 0.016 * 180) / Math.PI;
+    const windowDeg = levels[selectedLevel].strokeWindowDeg + speedGraceDeg;
+    const perfectDeg = levels[selectedLevel].perfectDeg + speedGraceDeg * 0.5;
+    const aimedAtTarget = Boolean(hit.gear && hit.gear.role === "target");
+    const inWindow = absDeg <= windowDeg;
+    const isPerfect = absDeg <= perfectDeg;
+
+    return {
+      hit,
+      target,
+      gateAngle,
+      signedDiff,
+      signedDeg,
+      absDeg,
+      timingSign,
+      windowDeg,
+      perfectDeg,
+      aimedAtTarget,
+      inWindow,
+      isPerfect,
+      readyToFlash: aimedAtTarget && inWindow,
+    };
+  }
 
   function makeGear({
     id,
@@ -158,6 +226,14 @@
     hoveredGear = null;
     draggedGear = null;
     lastBeamHit = null;
+    strobeHits = 0;
+    strobeMisses = 0;
+    strobeStreak = 0;
+    strobeCooldownUntil = 0;
+    strobeFeedback = null;
+    capturedStroke = null;
+    screenShake = 0;
+    frameGlow = { color: "cyan", strength: 0 };
 
     const target = makeGear({
       id: "target",
@@ -167,7 +243,7 @@
       teeth: 12,
       spokes: 6,
       angularVelocity: 5.2,
-      angle: 0,
+      angle: Math.PI - 1.75,
       role: "target",
       accent: "cyan",
     });
@@ -770,6 +846,17 @@
     roundedRect(78, 42, 844, 636, 28, "rgba(24, 35, 44, 0.92)");
     context.restore();
 
+    if (frameGlow.strength > 0.02) {
+      context.save();
+      const rgb = frameGlow.color === "cyan" ? "145, 229, 220" : "255, 126, 103";
+      context.shadowColor = `rgba(${rgb}, ${frameGlow.strength * 0.65})`;
+      context.shadowBlur = 24 * frameGlow.strength;
+      context.strokeStyle = `rgba(${rgb}, ${0.22 + frameGlow.strength * 0.62})`;
+      context.lineWidth = 2.5;
+      roundedRect(79, 43, 842, 634, 27, null, context.strokeStyle);
+      context.restore();
+    }
+
     context.strokeStyle = "rgba(233, 217, 184, 0.12)";
     context.lineWidth = 1;
     roundedRect(78.5, 42.5, 843, 635, 28, null, context.strokeStyle);
@@ -791,7 +878,34 @@
 
     context.fillStyle = COLORS.muted;
     context.font = "13px 'Segoe UI', sans-serif";
-    context.fillText("Turn the ink. Let the light find its way.", 121, 159);
+    context.fillText("Align the emitter with the ink stroke on the Target Gear, then flash on the mark.", 121, 159);
+
+    // Compact live Strobe Sync & Streak pill in the open center-right header slot
+    const pillFill = frameGlow.strength > 0.1
+      ? frameGlow.color === "cyan"
+        ? "rgba(70, 145, 138, 0.28)"
+        : "rgba(180, 74, 62, 0.28)"
+      : "rgba(20, 30, 38, 0.72)";
+    const pillBorder = frameGlow.strength > 0.1
+      ? frameGlow.color === "cyan"
+        ? "rgba(145, 229, 220, 0.78)"
+        : "rgba(255, 126, 103, 0.78)"
+      : "rgba(216, 200, 164, 0.2)";
+    roundedRect(524, 73, 198, 43, 12, pillFill, pillBorder);
+    context.textAlign = "center";
+    context.fillStyle = COLORS.muted;
+    context.font = "600 8.5px 'Segoe UI', sans-serif";
+    context.letterSpacing = "1.6px";
+    context.fillText("STROBE SYNC", 623, 89);
+    context.letterSpacing = "0px";
+    context.font = "600 11.5px 'Segoe UI', sans-serif";
+    context.fillStyle = frameGlow.strength > 0.1 && frameGlow.color === "coral" ? COLORS.coral : COLORS.cyan;
+    context.fillText(
+      `HIT ${String(strobeHits).padStart(2, "0")}  ·  STREAK ${strobeStreak}  ·  MISS ${strobeMisses}`,
+      623,
+      106,
+    );
+    context.textAlign = "left";
 
     const flashing = time < flashUntil;
     const avgRpm = gears.length
@@ -820,17 +934,29 @@
   }
 
   function drawAimGuide() {
-    const hit = castBeamHit();
+    const state = getStrobeAlignmentState();
+    const { hit } = state;
     context.save();
     context.beginPath();
     context.rect(78, 42, 844, 636);
     context.clip();
     const guide = context.createLinearGradient(hit.muzzle.x, hit.muzzle.y, hit.endpoint.x, hit.endpoint.y);
-    guide.addColorStop(0, hit.gear ? "rgba(145, 229, 220, 0.42)" : "rgba(240, 191, 104, 0.3)");
-    guide.addColorStop(1, hit.gear ? "rgba(145, 229, 220, 0.14)" : "rgba(240, 191, 104, 0.02)");
+    if (state.readyToFlash) {
+      guide.addColorStop(0, "rgba(182, 255, 240, 0.72)");
+      guide.addColorStop(1, "rgba(145, 229, 220, 0.45)");
+    } else if (state.aimedAtTarget) {
+      guide.addColorStop(0, "rgba(240, 191, 104, 0.52)");
+      guide.addColorStop(1, "rgba(240, 191, 104, 0.2)");
+    } else if (hit.gear) {
+      guide.addColorStop(0, "rgba(255, 126, 103, 0.45)");
+      guide.addColorStop(1, "rgba(255, 126, 103, 0.16)");
+    } else {
+      guide.addColorStop(0, "rgba(240, 191, 104, 0.3)");
+      guide.addColorStop(1, "rgba(240, 191, 104, 0.02)");
+    }
     context.strokeStyle = guide;
-    context.lineWidth = 2;
-    context.setLineDash([5, 9]);
+    context.lineWidth = state.readyToFlash ? 3 : 2;
+    context.setLineDash(state.readyToFlash ? [8, 5] : [5, 9]);
     context.beginPath();
     context.moveTo(hit.muzzle.x, hit.muzzle.y);
     context.lineTo(hit.endpoint.x, hit.endpoint.y);
@@ -838,14 +964,19 @@
 
     if (hit.gear) {
       context.setLineDash([]);
-      context.strokeStyle = "rgba(145, 229, 220, 0.72)";
-      context.fillStyle = "rgba(145, 229, 220, 0.85)";
-      context.lineWidth = 1.5;
+      const markerColor = state.readyToFlash
+        ? "rgba(182, 255, 240, 0.96)"
+        : state.aimedAtTarget
+          ? "rgba(240, 191, 104, 0.85)"
+          : "rgba(255, 126, 103, 0.82)";
+      context.strokeStyle = markerColor;
+      context.fillStyle = markerColor;
+      context.lineWidth = state.readyToFlash ? 2.2 : 1.5;
       context.beginPath();
-      context.arc(hit.endpoint.x, hit.endpoint.y, 4, 0, Math.PI * 2);
+      context.arc(hit.endpoint.x, hit.endpoint.y, state.readyToFlash ? 5 : 4, 0, Math.PI * 2);
       context.fill();
       context.beginPath();
-      context.arc(hit.endpoint.x, hit.endpoint.y, 9, 0, Math.PI * 2);
+      context.arc(hit.endpoint.x, hit.endpoint.y, state.readyToFlash ? 12 : 9, 0, Math.PI * 2);
       context.stroke();
     }
     context.restore();
@@ -909,13 +1040,72 @@
     context.fillRect(17, -8, 34, 16);
     context.fillStyle = "#bb9b64";
     context.fillRect(56, -10, 11, 20);
-    context.shadowColor = COLORS.cyan;
-    context.shadowBlur = 12;
-    context.fillStyle = "#d8f6e8";
+    const state = getStrobeAlignmentState();
+    context.shadowColor = state.readyToFlash ? "#b8fff0" : state.aimedAtTarget ? COLORS.gold : COLORS.cyan;
+    context.shadowBlur = state.readyToFlash ? 22 : 12;
+    context.fillStyle = state.readyToFlash ? "#e8fff9" : state.aimedAtTarget ? "#f8e2b2" : "#d8f6e8";
     context.beginPath();
-    context.arc(70, 0, 8, 0, Math.PI * 2);
+    context.arc(70, 0, state.readyToFlash ? 9.5 : 8, 0, Math.PI * 2);
     context.fill();
+    // Strobe cooldown arc around emitter lens
+    const cdRemain = strobeCooldownUntil - time;
+    if (cdRemain > 0) {
+      context.shadowBlur = 0;
+      context.strokeStyle = "rgba(240, 191, 104, 0.78)";
+      context.lineWidth = 2;
+      context.beginPath();
+      context.arc(70, 0, 12, -Math.PI / 2, -Math.PI / 2 + (cdRemain / FLASH_DURATION) * Math.PI * 2);
+      context.stroke();
+    }
     context.restore();
+
+    // Live Ink-Stroke Phase Timing Bar above the Flash Emitter
+    const barX = x - 64;
+    const barY = y - 102;
+    const barW = 128;
+    const barH = 10;
+    const halfWinFrac = Math.min(0.45, state.windowDeg / 180);
+    roundedRect(barX, barY, barW, barH, 5, "rgba(15, 24, 31, 0.85)", "rgba(216, 200, 164, 0.28)");
+    // Sweet-spot window inside the bar
+    context.fillStyle = state.readyToFlash
+      ? "rgba(145, 229, 220, 0.55)"
+      : state.aimedAtTarget
+        ? "rgba(240, 191, 104, 0.28)"
+        : "rgba(255, 126, 103, 0.22)";
+    const winW = barW * (halfWinFrac * 2);
+    roundedRect(barX + barW / 2 - winW / 2, barY + 1, winW, barH - 2, 4, context.fillStyle);
+    // Center tick
+    context.strokeStyle = "rgba(242, 228, 196, 0.8)";
+    context.lineWidth = 1.5;
+    context.beginPath();
+    context.moveTo(barX + barW / 2, barY - 2);
+    context.lineTo(barX + barW / 2, barY + barH + 2);
+    context.stroke();
+    // Moving ink-stroke marker mapped from signedDeg in [-180, 180]
+    const norm = Math.max(-1, Math.min(1, state.signedDeg / 180));
+    const dotX = barX + barW / 2 + norm * (barW / 2 - 4);
+    context.fillStyle = state.readyToFlash ? "#e9fff9" : state.inWindow ? COLORS.cyan : COLORS.gold;
+    context.shadowColor = state.readyToFlash ? COLORS.cyan : "transparent";
+    context.shadowBlur = state.readyToFlash ? 10 : 0;
+    context.beginPath();
+    context.arc(dotX, barY + barH / 2, state.readyToFlash ? 5 : 4, 0, Math.PI * 2);
+    context.fill();
+    context.shadowBlur = 0;
+
+    context.fillStyle = state.readyToFlash ? COLORS.cyan : state.aimedAtTarget ? COLORS.gold : COLORS.coral;
+    context.font = "600 8.5px 'Segoe UI', sans-serif";
+    context.textAlign = "center";
+    context.letterSpacing = "1.2px";
+    context.fillText(
+      state.readyToFlash
+        ? "FLASH NOW"
+        : state.aimedAtTarget
+          ? "TRACKING STROKE"
+          : "AIM AT TARGET",
+      x,
+      barY - 6,
+    );
+    context.letterSpacing = "0px";
 
     context.fillStyle = COLORS.gold;
     context.font = "600 9px 'Segoe UI', sans-serif";
@@ -1226,6 +1416,101 @@
     context.fillStyle = lit ? "#ffffff" : gear.angularVelocity >= 0 ? COLORS.cyan : COLORS.gold;
     context.fill();
 
+    // Signature calligraphy ink-stroke blade & fixed alignment gate on Target Gear
+    if (gear.role === "target") {
+      const alignState = getStrobeAlignmentState();
+      const gateR = gear.outerRadius + 9;
+      const winRad = (alignState.windowDeg * Math.PI) / 180;
+
+      // Subtle sweet-spot arc hugging the emitter-facing side of the Target Gear
+      context.save();
+      context.strokeStyle = alignState.readyToFlash
+        ? "rgba(182, 255, 240, 0.98)"
+        : alignState.aimedAtTarget
+          ? "rgba(240, 191, 104, 0.68)"
+          : "rgba(216, 200, 164, 0.34)";
+      context.lineWidth = alignState.readyToFlash ? 5 : 3;
+      context.lineCap = "round";
+      context.shadowColor = alignState.readyToFlash ? COLORS.cyan : "transparent";
+      context.shadowBlur = alignState.readyToFlash ? 14 : 0;
+      context.beginPath();
+      context.arc(gear.x, gear.y, gateR, alignState.gateAngle - winRad, alignState.gateAngle + winRad);
+      context.stroke();
+
+      // Exact center gate notch tick pointing toward the emitter
+      const gx0 = gear.x + Math.cos(alignState.gateAngle) * (gear.outerRadius + 3);
+      const gy0 = gear.y + Math.sin(alignState.gateAngle) * (gear.outerRadius + 3);
+      const gx1 = gear.x + Math.cos(alignState.gateAngle) * (gear.outerRadius + 15);
+      const gy1 = gear.y + Math.sin(alignState.gateAngle) * (gear.outerRadius + 15);
+      context.lineWidth = alignState.readyToFlash ? 2.6 : 1.8;
+      context.beginPath();
+      context.moveTo(gx0, gy0);
+      context.lineTo(gx1, gy1);
+      context.stroke();
+      context.restore();
+
+      // Bold rotating calligraphy ink-stroke painted across the Target Gear
+      context.save();
+      context.translate(gear.x, gear.y);
+      context.rotate(gear.angle);
+      context.lineCap = "round";
+      context.shadowColor = alignState.readyToFlash ? "#d4fff4" : COLORS.cyan;
+      context.shadowBlur = alignState.readyToFlash ? 18 : 8;
+      context.strokeStyle = alignState.readyToFlash ? "#effffb" : COLORS.inkLight;
+      context.lineWidth = 6.5;
+      context.beginPath();
+      context.moveTo(gear.hubRadius - 2, 0);
+      context.quadraticCurveTo(gear.innerRadius * 0.65, -2.5, gear.outerRadius + 2, 0);
+      context.stroke();
+      // Tapered ink brush tip chevron on tooth #0
+      context.fillStyle = alignState.readyToFlash ? "#b6fff0" : COLORS.gold;
+      context.beginPath();
+      context.moveTo(gear.outerRadius + 6, 0);
+      context.lineTo(gear.outerRadius - 5, -4.5);
+      context.lineTo(gear.outerRadius - 5, 4.5);
+      context.closePath();
+      context.fill();
+      context.restore();
+
+      // Captured stroboscopic imprint (cyan on correct alignment, coral + error wedge on miss)
+      if (capturedStroke && time < capturedStroke.until) {
+        const capFade = (capturedStroke.until - time) / capturedStroke.duration;
+        const isHit = capturedStroke.correct;
+        context.save();
+        context.globalAlpha = capFade;
+
+        if (!isHit) {
+          // Angular error wedge showing how early or late the player flashed
+          const startA = capturedStroke.gateAngle;
+          const endA = capturedStroke.angle;
+          const ccw = normalizeAngle(endA - startA) < 0;
+          context.fillStyle = "rgba(255, 126, 103, 0.28)";
+          context.strokeStyle = "rgba(255, 126, 103, 0.85)";
+          context.lineWidth = 1.5;
+          context.beginPath();
+          context.moveTo(gear.x, gear.y);
+          context.arc(gear.x, gear.y, gear.outerRadius + 6, startA, endA, ccw);
+          context.closePath();
+          context.fill();
+          context.stroke();
+        }
+
+        // Frozen ink-stroke line at exact capture instant
+        context.translate(gear.x, gear.y);
+        context.rotate(capturedStroke.angle);
+        context.lineCap = "round";
+        context.strokeStyle = isHit ? "#9ef8ea" : COLORS.coral;
+        context.shadowColor = isHit ? COLORS.cyan : COLORS.coral;
+        context.shadowBlur = 16;
+        context.lineWidth = isHit ? 5 : 4;
+        context.beginPath();
+        context.moveTo(gear.hubRadius - 2, 0);
+        context.lineTo(gear.outerRadius + 10, 0);
+        context.stroke();
+        context.restore();
+      }
+    }
+
     // 7) Optional telemetry overlay (full bounds mode) or Target Gear label
     if (gear.role === "target" && !showFullBounds && !isHovered) {
       context.fillStyle = lit ? COLORS.cyan : COLORS.muted;
@@ -1471,59 +1756,101 @@
 
   function drawStrobeFlash(time) {
     const remaining = flashUntil - time;
-    if (remaining <= 0) {
-      return;
-    }
+    const fb = strobeFeedback && time < strobeFeedback.until ? strobeFeedback : null;
 
-    const progress = 1 - remaining / FLASH_DURATION;
-    const fade = remaining / FLASH_DURATION;
-    const hit = lastBeamHit || castBeamHit();
-    const { muzzle, endpoint } = hit;
-    context.save();
-    context.beginPath();
-    context.rect(78, 42, 844, 636);
-    context.clip();
-    context.fillStyle = `rgba(242, 229, 198, ${0.1 * fade})`;
-    context.fillRect(78, 42, 844, 636);
-    context.lineCap = "round";
-    context.shadowColor = COLORS.cyan;
-    context.shadowBlur = 26;
-    context.strokeStyle = `rgba(145, 229, 220, ${0.23 * fade})`;
-    context.lineWidth = 34 * fade;
-    context.beginPath();
-    context.moveTo(muzzle.x, muzzle.y);
-    context.lineTo(endpoint.x, endpoint.y);
-    context.stroke();
-    const beam = context.createLinearGradient(muzzle.x, muzzle.y, endpoint.x, endpoint.y);
-    beam.addColorStop(0, `rgba(247, 255, 237, ${0.98 * fade})`);
-    beam.addColorStop(0.5, `rgba(145, 229, 220, ${0.82 * fade})`);
-    beam.addColorStop(1, `rgba(145, 229, 220, ${0.35 * fade})`);
-    context.shadowBlur = 14;
-    context.strokeStyle = beam;
-    context.lineWidth = 5 * fade;
-    context.beginPath();
-    context.moveTo(muzzle.x, muzzle.y);
-    context.lineTo(endpoint.x, endpoint.y);
-    context.stroke();
+    if (remaining > 0) {
+      const progress = 1 - remaining / FLASH_DURATION;
+      const fade = remaining / FLASH_DURATION;
+      const hit = lastBeamHit || castBeamHit();
+      const { muzzle, endpoint } = hit;
+      const isCorrect = fb ? fb.correct : Boolean(hit.gear && hit.gear.role === "target");
+      const outerColor = isCorrect ? "145, 229, 220" : "255, 126, 103";
+      const coreColor = isCorrect ? "247, 255, 245" : "255, 225, 210";
 
-    context.strokeStyle = `rgba(145, 229, 220, ${0.75 * fade})`;
-    context.lineWidth = 3;
-    context.beginPath();
-    context.arc(muzzle.x, muzzle.y, 10 + progress * 80, 0, Math.PI * 2);
-    context.stroke();
-    context.strokeStyle = `rgba(240, 191, 104, ${0.58 * fade})`;
-    context.lineWidth = 1.5;
-    context.beginPath();
-    context.arc(muzzle.x, muzzle.y, 5 + progress * 52, 0, Math.PI * 2);
-    context.stroke();
-    if (hit.gear) {
-      context.strokeStyle = `rgba(145, 229, 220, ${0.9 * fade})`;
-      context.lineWidth = 2;
+      context.save();
       context.beginPath();
-      context.arc(endpoint.x, endpoint.y, 6 + progress * 34, 0, Math.PI * 2);
+      context.rect(78, 42, 844, 636);
+      context.clip();
+      context.fillStyle = isCorrect
+        ? `rgba(180, 248, 236, ${0.13 * fade})`
+        : `rgba(255, 126, 103, ${0.1 * fade})`;
+      context.fillRect(78, 42, 844, 636);
+      context.lineCap = "round";
+      context.shadowColor = isCorrect ? COLORS.cyan : COLORS.coral;
+      context.shadowBlur = 26;
+      context.strokeStyle = `rgba(${outerColor}, ${0.26 * fade})`;
+      context.lineWidth = 34 * fade;
+      context.beginPath();
+      context.moveTo(muzzle.x, muzzle.y);
+      context.lineTo(endpoint.x, endpoint.y);
       context.stroke();
+      const beam = context.createLinearGradient(muzzle.x, muzzle.y, endpoint.x, endpoint.y);
+      beam.addColorStop(0, `rgba(${coreColor}, ${0.98 * fade})`);
+      beam.addColorStop(0.5, `rgba(${outerColor}, ${0.86 * fade})`);
+      beam.addColorStop(1, `rgba(${outerColor}, ${0.38 * fade})`);
+      context.shadowBlur = 14;
+      context.strokeStyle = beam;
+      context.lineWidth = (isCorrect ? 6 : 4) * fade;
+      context.beginPath();
+      context.moveTo(muzzle.x, muzzle.y);
+      context.lineTo(endpoint.x, endpoint.y);
+      context.stroke();
+
+      context.strokeStyle = `rgba(${outerColor}, ${0.78 * fade})`;
+      context.lineWidth = 3;
+      context.beginPath();
+      context.arc(muzzle.x, muzzle.y, 10 + progress * 80, 0, Math.PI * 2);
+      context.stroke();
+      context.strokeStyle = isCorrect
+        ? `rgba(240, 191, 104, ${0.65 * fade})`
+        : `rgba(255, 126, 103, ${0.58 * fade})`;
+      context.lineWidth = 1.5;
+      context.beginPath();
+      context.arc(muzzle.x, muzzle.y, 5 + progress * 52, 0, Math.PI * 2);
+      context.stroke();
+      if (hit.gear) {
+        context.strokeStyle = `rgba(${outerColor}, ${0.92 * fade})`;
+        context.lineWidth = isCorrect ? 2.5 : 2;
+        context.beginPath();
+        context.arc(endpoint.x, endpoint.y, 6 + progress * (isCorrect ? 46 : 30), 0, Math.PI * 2);
+        context.stroke();
+      }
+      context.restore();
     }
-    context.restore();
+
+    // Floating alignment feedback badge (PERFECT / ALIGNED / TOO EARLY / TOO LATE / WRONG GEAR)
+    if (fb) {
+      const progress = 1 - (fb.until - time) / fb.duration;
+      const alpha = progress < 0.72 ? 1 : (1 - progress) / 0.28;
+      const floatY = fb.y - progress * 28;
+      const badgeW = Math.max(138, fb.title.length * 8.2 + 24);
+      const badgeH = 38;
+      const bx = Math.max(96, Math.min(904 - badgeW, fb.x - badgeW / 2));
+      const by = Math.max(146, floatY - badgeH / 2);
+
+      context.save();
+      context.globalAlpha = alpha;
+      roundedRect(
+        bx,
+        by,
+        badgeW,
+        badgeH,
+        10,
+        fb.correct ? "rgba(17, 46, 46, 0.94)" : "rgba(52, 24, 24, 0.94)",
+        fb.correct ? "rgba(145, 229, 220, 0.85)" : "rgba(255, 126, 103, 0.85)",
+      );
+      context.textAlign = "center";
+      context.fillStyle = fb.correct ? (fb.perfect ? "#ffe09a" : COLORS.cyan) : COLORS.coral;
+      context.font = "700 11px 'Segoe UI', sans-serif";
+      context.letterSpacing = "1.2px";
+      context.fillText(fb.title, bx + badgeW / 2, by + 16);
+      context.letterSpacing = "0px";
+      context.fillStyle = COLORS.inkLight;
+      context.font = "9.5px 'Segoe UI', sans-serif";
+      context.fillText(fb.detail, bx + badgeW / 2, by + 30);
+      context.textAlign = "left";
+      context.restore();
+    }
   }
 
   function drawFooter() {
@@ -1608,11 +1935,15 @@
     const dt = lastFrameTime ? Math.min(0.05, Math.max(0.001, (time - lastFrameTime) / 1000)) : 1 / 60;
     lastFrameTime = time;
     updateGearPhysics(dt, time);
+    screenShake = Math.max(0, screenShake - dt * 26);
+    frameGlow.strength = Math.max(0, frameGlow.strength - dt * 1.6);
 
     const bounds = canvas.getBoundingClientRect();
     context.clearRect(0, 0, bounds.width, bounds.height);
+    const shakeX = screenShake > 0.1 ? (Math.random() - 0.5) * screenShake : 0;
+    const shakeY = screenShake > 0.1 ? (Math.random() - 0.5) * screenShake * 0.6 : 0;
     context.save();
-    context.translate(offsetX, offsetY);
+    context.translate(offsetX + shakeX * scale, offsetY + shakeY * scale);
     context.scale(scale, scale);
     drawBackground(time);
     drawFrame();
@@ -1787,31 +2118,140 @@
 
   function triggerFlash() {
     const now = performance.now();
+    if (now < strobeCooldownUntil) {
+      return;
+    }
+    strobeCooldownUntil = now + 260;
     flashUntil = now + FLASH_DURATION;
-    lastBeamHit = castBeamHit();
-    if (lastBeamHit.gear) {
-      const g = lastBeamHit.gear;
-      g.litUntil = now + 1800;
-      g.boostFlash = 1;
-      g.angularVelocity = clampAngular(g.angularVelocity + (Math.sign(g.angularVelocity) || 1) * 5.5);
-      if (g.role === "target") {
-        gearLitUntil = now + 1800;
+
+    const state = getStrobeAlignmentState();
+    lastBeamHit = state.hit;
+
+    const spawnFeedback = ({ correct, perfect = false, title, detail, x, y, duration = 1600 }) => {
+      strobeFeedback = {
+        correct,
+        perfect,
+        title,
+        detail,
+        x,
+        y,
+        duration,
+        until: now + duration,
+      };
+      frameGlow = { color: correct ? "cyan" : "coral", strength: 1 };
+    };
+
+    if (state.aimedAtTarget && state.target) {
+      const target = state.target;
+      const errDeg = Math.round(state.absDeg);
+      const signedLabel = `${state.timingSign >= 0 ? "+" : "−"}${errDeg}°`;
+
+      if (state.inWindow) {
+        // CORRECT ALIGNMENT — stroboscopic ink-stroke freeze!
+        strobeHits += 1;
+        strobeStreak += 1;
+        strobeBestStreak = Math.max(strobeBestStreak, strobeStreak);
+        target.litUntil = now + 1850;
+        target.boostFlash = 1;
+        gearLitUntil = now + 1850;
+        capturedStroke = {
+          angle: target.angle,
+          gateAngle: state.gateAngle,
+          correct: true,
+          duration: 1900,
+          until: now + 1900,
+        };
+        spawnRipple(target.x, target.y, target.outerRadius * 0.85, COLORS.cyan);
+        spawnRipple(state.hit.endpoint.x, state.hit.endpoint.y, 10, state.isPerfect ? COLORS.gold : COLORS.cyan);
+        spawnSparks(
+          state.hit.endpoint.x,
+          state.hit.endpoint.y,
+          -Math.cos(aimAngle),
+          -Math.sin(aimAngle),
+          state.isPerfect ? 20 : 14,
+          state.isPerfect ? COLORS.gold : COLORS.cyan,
+        );
+        spawnFeedback({
+          correct: true,
+          perfect: state.isPerfect,
+          title: state.isPerfect ? "PERFECT SYNC" : "ALIGNED!",
+          detail: `Δ ${errDeg}° · Streak ×${strobeStreak}`,
+          x: target.x,
+          y: target.y - target.outerRadius - 26,
+          duration: 1700,
+        });
+        gameStatus.textContent = state.isPerfect
+          ? `Perfect stroboscopic alignment (${errDeg}° off). Streak ${strobeStreak}.`
+          : `Ink stroke aligned (${errDeg}° off). Streak ${strobeStreak}.`;
+      } else {
+        // INCORRECT TIMING — hit Target Gear, but stroke missed the gate window
+        strobeMisses += 1;
+        strobeStreak = 0;
+        screenShake = 7;
+        capturedStroke = {
+          angle: target.angle,
+          gateAngle: state.gateAngle,
+          correct: false,
+          duration: 1200,
+          until: now + 1200,
+        };
+        spawnRipple(state.hit.endpoint.x, state.hit.endpoint.y, 8, COLORS.coral);
+        spawnSparks(
+          state.hit.endpoint.x,
+          state.hit.endpoint.y,
+          -Math.cos(aimAngle),
+          -Math.sin(aimAngle),
+          10,
+          COLORS.coral,
+        );
+        const timingLabel = state.timingSign < 0 ? "TOO EARLY" : "TOO LATE";
+        spawnFeedback({
+          correct: false,
+          title: timingLabel,
+          detail: `Stroke off by ${signedLabel}`,
+          x: target.x,
+          y: target.y - target.outerRadius - 26,
+          duration: 1350,
+        });
+        gameStatus.textContent = `${timingLabel}. Ink stroke missed the gate by ${signedLabel}.`;
       }
-      spawnRipple(lastBeamHit.endpoint.x, lastBeamHit.endpoint.y, 8, COLORS.cyan);
+      return;
+    }
+
+    // INCORRECT AIM — beam missed the Target Gear
+    strobeMisses += 1;
+    strobeStreak = 0;
+    screenShake = 5;
+    if (state.hit.gear) {
+      const wrongGear = state.hit.gear;
+      wrongGear.collisionFlash = Math.max(wrongGear.collisionFlash, 0.9);
       spawnSparks(
-        lastBeamHit.endpoint.x,
-        lastBeamHit.endpoint.y,
+        state.hit.endpoint.x,
+        state.hit.endpoint.y,
         -Math.cos(aimAngle),
         -Math.sin(aimAngle),
-        12,
-        COLORS.cyan,
+        9,
+        COLORS.coral,
       );
-      gameStatus.textContent = `Flash hit ${g.label}! Stroboscopic freeze effect active.`;
-    } else if (Math.abs(aimAngle) <= TARGET_TOLERANCE) {
-      gearLitUntil = now + 1400;
-      gameStatus.textContent = "Flash fired along target axis.";
+      spawnFeedback({
+        correct: false,
+        title: "WRONG GEAR",
+        detail: `Hit ${wrongGear.label} · Aim at TARGET`,
+        x: wrongGear.x,
+        y: wrongGear.y - wrongGear.outerRadius - 24,
+        duration: 1350,
+      });
+      gameStatus.textContent = `Misaligned aim. Beam hit ${wrongGear.label} instead of the Target Gear.`;
     } else {
-      gameStatus.textContent = "Stroboscope flash fired. Aim at a gear collision boundary to illuminate it.";
+      spawnFeedback({
+        correct: false,
+        title: "OFF TARGET",
+        detail: "Aim the emitter at TARGET GEAR",
+        x: state.hit.endpoint.x - Math.cos(aimAngle) * 70,
+        y: state.hit.endpoint.y - Math.sin(aimAngle) * 70,
+        duration: 1200,
+      });
+      gameStatus.textContent = "Stroboscope flash missed all gears. Aim at the Target Gear.";
     }
   }
 
