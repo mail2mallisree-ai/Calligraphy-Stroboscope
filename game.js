@@ -11,10 +11,16 @@
   const selectedLevelLabel = document.querySelector("#selected-level-label");
   const menuReturn = document.querySelector("#menu-return");
   const levels = [
-    { name: "Beginner", minTurns: 1, maxTurns: 1, strokeWindowDeg: 32, perfectDeg: 11 },
-    { name: "Wandering", minTurns: 1, maxTurns: 2, strokeWindowDeg: 24, perfectDeg: 9 },
-    { name: "Master's hand", minTurns: 1, maxTurns: 3, strokeWindowDeg: 18, perfectDeg: 7 },
+    { name: "Beginner", minTurns: 1, maxTurns: 1, strokeWindowDeg: 32, perfectDeg: 11, freezeMs: 7500 },
+    { name: "Wandering", minTurns: 1, maxTurns: 2, strokeWindowDeg: 24, perfectDeg: 9, freezeMs: 6000 },
+    { name: "Master's hand", minTurns: 1, maxTurns: 3, strokeWindowDeg: 18, perfectDeg: 7, freezeMs: 4500 },
   ];
+  const GAME_PHASE = {
+    AIMING: "aiming",
+    FROZEN: "frozen",
+    SOLVED: "solved",
+  };
+  const FREEZE_LOCK_ANIM_MS = 220;
   const WIDTH = 1000;
   const HEIGHT = 720;
   const GRID_SIZE = 5;
@@ -109,6 +115,105 @@
   let capturedStroke = null;
   let screenShake = 0;
   let frameGlow = { color: "cyan", strength: 0 };
+  let gamePhase = GAME_PHASE.AIMING;
+  let freezeState = null;
+  let freezeCount = 0;
+
+  function freezeGearTrain(target, safeAngle, now) {
+    const duration = levels[selectedLevel].freezeMs;
+    const angleDelta = normalizeAngle(safeAngle - target.angle);
+    gamePhase = won ? GAME_PHASE.SOLVED : GAME_PHASE.FROZEN;
+    freezeCount += 1;
+    freezeState = {
+      active: true,
+      gearId: target.id,
+      startAngle: target.angle,
+      angleDelta,
+      safeAngle,
+      startTime: now,
+      duration,
+      lockUntil: now + duration,
+      minReleaseAt: now + 420,
+      lockProgress: 0,
+    };
+
+    target.frozen = true;
+    target.frozenByTrain = false;
+    target.preFreezeSpeed = target.angularVelocity || target.baseSpeed;
+    target.angularVelocity = 0;
+    target.vx = 0;
+    target.vy = 0;
+    target.ghosts = [];
+
+    // Lock all directly meshed gears in the train so the boarding gap stays stable
+    const visited = new Set([target.id]);
+    const queue = [target];
+    while (queue.length > 0) {
+      const current = queue.shift();
+      current.meshedIds.forEach((neighborId) => {
+        if (visited.has(neighborId)) {
+          return;
+        }
+        const neighbor = gears.find((g) => g.id === neighborId);
+        if (!neighbor) {
+          return;
+        }
+        visited.add(neighborId);
+        neighbor.frozenByTrain = true;
+        neighbor.preFreezeSpeed = neighbor.angularVelocity || neighbor.baseSpeed;
+        neighbor.angularVelocity = 0;
+        neighbor.vx = 0;
+        neighbor.vy = 0;
+        queue.push(neighbor);
+      });
+    }
+
+    // Burst frost crystal particles radially around the frozen Target Gear
+    for (let i = 0; i < 18; i += 1) {
+      if (sparks.length > 160) {
+        sparks.shift();
+      }
+      const a = (i * Math.PI * 2) / 18 + (Math.random() - 0.5) * 0.2;
+      const spd = 65 + Math.random() * 145;
+      sparks.push({
+        x: target.x + Math.cos(a) * (target.innerRadius + 4),
+        y: target.y + Math.sin(a) * (target.innerRadius + 4),
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        life: 0.48 + Math.random() * 0.36,
+        maxLife: 0.84,
+        color: i % 2 === 0 ? "#d9ffff" : COLORS.cyan,
+        size: 3 + Math.random() * 2.5,
+        shape: "frost",
+      });
+    }
+    spawnRipple(target.x, target.y, target.outerRadius * 0.55, "#d8ffff");
+    spawnRipple(target.x, target.y, target.outerRadius * 0.9, COLORS.cyan);
+  }
+
+  function unfreezeGears(now, announce = true) {
+    if (!freezeState || !freezeState.active) {
+      return;
+    }
+    freezeState = null;
+    gears.forEach((gear) => {
+      if (gear.frozen || gear.frozenByTrain) {
+        const restore = gear.preFreezeSpeed || gear.baseSpeed;
+        gear.frozen = false;
+        gear.frozenByTrain = false;
+        gear.angularVelocity = restore * 0.35;
+        gear.thawSpinup = 1;
+        if (gear.role === "target") {
+          spawnRipple(gear.x, gear.y, gear.outerRadius * 0.75, COLORS.gold);
+        }
+      }
+    });
+    gamePhase = won ? GAME_PHASE.SOLVED : GAME_PHASE.AIMING;
+    if (announce) {
+      frameGlow = { color: "cyan", strength: 0.45 };
+      gameStatus.textContent = "Boarding window closed. Target gear thawed and spinning again.";
+    }
+  }
 
   function normalizeAngle(angle) {
     return ((((angle + Math.PI) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) - Math.PI;
@@ -208,6 +313,10 @@
       collisionFlash: 0,
       meshFlash: 0,
       boostFlash: 0,
+      frozen: false,
+      frozenByTrain: false,
+      preFreezeSpeed: angularVelocity,
+      thawSpinup: 0,
       ghosts: [],
       collidingIds: new Set(),
       meshedIds: new Set(),
@@ -234,6 +343,9 @@
     capturedStroke = null;
     screenShake = 0;
     frameGlow = { color: "cyan", strength: 0 };
+    gamePhase = GAME_PHASE.AIMING;
+    freezeState = null;
+    freezeCount = 0;
 
     const target = makeGear({
       id: "target",
@@ -385,6 +497,15 @@
       wallFlashes[key] = Math.max(0, wallFlashes[key] - dt * 3.5);
     });
 
+    if (freezeState && freezeState.active) {
+      const elapsedLock = time - freezeState.startTime;
+      const t = Math.max(0, Math.min(1, elapsedLock / FREEZE_LOCK_ANIM_MS));
+      freezeState.lockProgress = 1 - Math.pow(1 - t, 3);
+      if (time >= freezeState.lockUntil) {
+        unfreezeGears(time, true);
+      }
+    }
+
     gears.forEach((gear) => {
       gear.collisionFlash = Math.max(0, gear.collisionFlash - dt * 3.2);
       gear.meshFlash = Math.max(0, gear.meshFlash - dt * 3.2);
@@ -392,7 +513,20 @@
       gear.collidingIds.clear();
       gear.meshedIds.clear();
 
-      if (!gearsPaused) {
+      if (gear.frozen && freezeState && freezeState.active) {
+        gear.angle = freezeState.startAngle + freezeState.angleDelta * freezeState.lockProgress;
+        gear.angularVelocity = 0;
+        gear.vx = 0;
+        gear.vy = 0;
+      } else if (gear.frozenByTrain && freezeState && freezeState.active) {
+        gear.angularVelocity = 0;
+        gear.vx = 0;
+        gear.vy = 0;
+      } else if (!gearsPaused) {
+        if (gear.thawSpinup > 0) {
+          gear.thawSpinup = Math.max(0, gear.thawSpinup - dt * 1.4);
+          gear.angularVelocity += (gear.baseSpeed - gear.angularVelocity) * Math.min(1, dt * 4.2);
+        }
         gear.angle += gear.angularVelocity * dt;
         const speedDiff = gear.baseSpeed - gear.angularVelocity;
         if (Math.abs(gear.angularVelocity) > Math.abs(gear.baseSpeed)) {
@@ -400,7 +534,7 @@
         }
       }
 
-      if (gear !== draggedGear) {
+      if (gear !== draggedGear && !gear.frozen && !gear.frozenByTrain) {
         gear.x += gear.vx * dt;
         gear.y += gear.vy * dt;
         const damping = Math.pow(0.06, dt);
@@ -613,7 +747,7 @@
           }
 
           // Transfer fast tangential spin across meshed teeth
-          if (!gearsPaused) {
+          if (!gearsPaused && !a.frozen && !b.frozen && !a.frozenByTrain && !b.frozenByTrain) {
             const relSpeedA = Math.abs(a.angularVelocity);
             const relSpeedB = Math.abs(b.angularVelocity);
             const targetBFromA = -(a.angularVelocity * a.teeth) / b.teeth;
@@ -880,28 +1014,40 @@
     context.font = "13px 'Segoe UI', sans-serif";
     context.fillText("Align the emitter with the ink stroke on the Target Gear, then flash on the mark.", 121, 159);
 
-    // Compact live Strobe Sync & Streak pill in the open center-right header slot
-    const pillFill = frameGlow.strength > 0.1
-      ? frameGlow.color === "cyan"
-        ? "rgba(70, 145, 138, 0.28)"
-        : "rgba(180, 74, 62, 0.28)"
-      : "rgba(20, 30, 38, 0.72)";
-    const pillBorder = frameGlow.strength > 0.1
-      ? frameGlow.color === "cyan"
-        ? "rgba(145, 229, 220, 0.78)"
-        : "rgba(255, 126, 103, 0.78)"
-      : "rgba(216, 200, 164, 0.2)";
+    // Compact live Strobe Sync & Freeze State pill in the open center-right header slot
+    const isFrozenPhase = gamePhase === GAME_PHASE.FROZEN && freezeState && freezeState.active;
+    const freezeRemainSec = isFrozenPhase ? Math.max(0, (freezeState.lockUntil - time) / 1000) : 0;
+    const pillFill = isFrozenPhase
+      ? "rgba(58, 138, 152, 0.36)"
+      : frameGlow.strength > 0.1
+        ? frameGlow.color === "cyan"
+          ? "rgba(70, 145, 138, 0.28)"
+          : "rgba(180, 74, 62, 0.28)"
+        : "rgba(20, 30, 38, 0.72)";
+    const pillBorder = isFrozenPhase
+      ? "rgba(195, 252, 255, 0.85)"
+      : frameGlow.strength > 0.1
+        ? frameGlow.color === "cyan"
+          ? "rgba(145, 229, 220, 0.78)"
+          : "rgba(255, 126, 103, 0.78)"
+        : "rgba(216, 200, 164, 0.2)";
     roundedRect(524, 73, 198, 43, 12, pillFill, pillBorder);
     context.textAlign = "center";
-    context.fillStyle = COLORS.muted;
+    context.fillStyle = isFrozenPhase ? "#d8ffff" : COLORS.muted;
     context.font = "600 8.5px 'Segoe UI', sans-serif";
     context.letterSpacing = "1.6px";
-    context.fillText("STROBE SYNC", 623, 89);
+    context.fillText(isFrozenPhase ? "BOARDING GAP OPEN" : "STROBE SYNC", 623, 89);
     context.letterSpacing = "0px";
     context.font = "600 11.5px 'Segoe UI', sans-serif";
-    context.fillStyle = frameGlow.strength > 0.1 && frameGlow.color === "coral" ? COLORS.coral : COLORS.cyan;
+    context.fillStyle = isFrozenPhase
+      ? "#ebffff"
+      : frameGlow.strength > 0.1 && frameGlow.color === "coral"
+        ? COLORS.coral
+        : COLORS.cyan;
     context.fillText(
-      `HIT ${String(strobeHits).padStart(2, "0")}  ·  STREAK ${strobeStreak}  ·  MISS ${strobeMisses}`,
+      isFrozenPhase
+        ? `FROZEN ${freezeRemainSec.toFixed(1)}s  ·  LOCKED ×${freezeCount}`
+        : `HIT ${String(strobeHits).padStart(2, "0")}  ·  STREAK ${strobeStreak}  ·  MISS ${strobeMisses}`,
       623,
       106,
     );
@@ -913,22 +1059,30 @@
         (gears.reduce((sum, g) => sum + Math.abs(g.angularVelocity), 0) / gears.length) * (60 / (Math.PI * 2)),
       )
       : 0;
-    const pulse = flashing ? 1 : 0.45 + (Math.sin(time * 0.004) + 1) * 0.2;
+    const pulse = isFrozenPhase || flashing ? 1 : 0.45 + (Math.sin(time * 0.004) + 1) * 0.2;
     context.globalAlpha = pulse;
-    context.fillStyle = gearsPaused ? COLORS.gold : COLORS.cyan;
+    context.fillStyle = isFrozenPhase ? "#e2ffff" : gearsPaused ? COLORS.gold : COLORS.cyan;
     context.beginPath();
     context.arc(853, 84, 4, 0, Math.PI * 2);
     context.fill();
     context.globalAlpha = 1;
-    context.fillStyle = COLORS.muted;
+    context.fillStyle = isFrozenPhase ? "#d8ffff" : COLORS.muted;
     context.font = "600 10px 'Segoe UI', sans-serif";
     context.textAlign = "right";
     context.letterSpacing = "2px";
-    context.fillText(flashing ? "FLASHING" : gearsPaused ? "GEARS PAUSED" : "STROBE READY", 878, 88);
+    context.fillText(
+      isFrozenPhase ? "GEAR FROZEN" : flashing ? "FLASHING" : gearsPaused ? "GEARS PAUSED" : "STROBE READY",
+      878,
+      88,
+    );
     context.letterSpacing = "1.5px";
-    context.fillStyle = showFullBounds ? COLORS.cyan : COLORS.gold;
+    context.fillStyle = isFrozenPhase ? COLORS.cyan : showFullBounds ? COLORS.cyan : COLORS.gold;
     context.font = "600 10px 'Segoe UI', sans-serif";
-    context.fillText(`${avgRpm} RPM · ${gears.length} GEARS`, 878, 108);
+    context.fillText(
+      isFrozenPhase ? `SAFE GAP · ${freezeRemainSec.toFixed(1)}s` : `${avgRpm} RPM · ${gears.length} GEARS`,
+      878,
+      108,
+    );
     context.letterSpacing = "0px";
     context.textAlign = "left";
   }
@@ -1218,6 +1372,7 @@
 
   function drawGear(gear, time) {
     const lit = time < gear.litUntil;
+    const isFrozen = Boolean(gear.frozen || gear.frozenByTrain);
     const isHovered = hoveredGear === gear;
     const isDragged = draggedGear === gear;
     const isColliding = gear.collisionFlash > 0.08;
@@ -1225,6 +1380,15 @@
     const speed = Math.abs(gear.angularVelocity);
 
     context.save();
+
+    // Subtle thaw vibration warning on the final 1.2s of freeze
+    if (gear.frozen && freezeState && freezeState.active) {
+      const remainMs = freezeState.lockUntil - time;
+      if (remainMs > 0 && remainMs < 1200) {
+        const shiver = ((1200 - remainMs) / 1200) * 1.4;
+        context.translate(Math.sin(time * 0.055) * shiver, Math.cos(time * 0.068) * shiver * 0.5);
+      }
+    }
 
     // 1) Stroboscopic afterimage ghosts when illuminated by the flash emitter
     gear.ghosts.forEach((ghost) => {
@@ -1309,7 +1473,11 @@
       gear.y,
       gear.outerRadius,
     );
-    if (lit) {
+    if (isFrozen) {
+      bodyGrad.addColorStop(0, "#a9f2f7");
+      bodyGrad.addColorStop(0.55, "#3d8696");
+      bodyGrad.addColorStop(1, "#1e4b59");
+    } else if (lit) {
       bodyGrad.addColorStop(0, "#75cec3");
       bodyGrad.addColorStop(0.6, "#36716c");
       bodyGrad.addColorStop(1, "#214b49");
@@ -1328,27 +1496,31 @@
     }
 
     context.save();
-    context.shadowColor = lit
-      ? "rgba(145, 229, 220, 0.72)"
-      : isColliding
-        ? "rgba(255, 126, 103, 0.58)"
-        : isHovered || isDragged
-          ? "rgba(240, 191, 104, 0.42)"
-          : "rgba(0, 0, 0, 0.35)";
-    context.shadowBlur = lit ? 22 : isColliding || isHovered || isDragged ? 16 : 8;
+    context.shadowColor = isFrozen
+      ? "rgba(182, 248, 255, 0.85)"
+      : lit
+        ? "rgba(145, 229, 220, 0.72)"
+        : isColliding
+          ? "rgba(255, 126, 103, 0.58)"
+          : isHovered || isDragged
+            ? "rgba(240, 191, 104, 0.42)"
+            : "rgba(0, 0, 0, 0.35)";
+    context.shadowBlur = isFrozen ? 26 : lit ? 22 : isColliding || isHovered || isDragged ? 16 : 8;
     drawGearPath(gear);
     context.fillStyle = bodyGrad;
     context.fill();
-    context.lineWidth = lit || isHovered || isDragged ? 2 : 1.5;
-    context.strokeStyle = lit
-      ? COLORS.cyan
-      : isColliding
-        ? COLORS.coral
-        : isHovered || isDragged
-          ? "#ffe09a"
-          : gear.accent === "cyan"
-            ? "rgba(145, 229, 220, 0.85)"
-            : "rgba(232, 198, 139, 0.85)";
+    context.lineWidth = isFrozen || lit || isHovered || isDragged ? 2.2 : 1.5;
+    context.strokeStyle = isFrozen
+      ? "#d9ffff"
+      : lit
+        ? COLORS.cyan
+        : isColliding
+          ? COLORS.coral
+          : isHovered || isDragged
+            ? "#ffe09a"
+            : gear.accent === "cyan"
+              ? "rgba(145, 229, 220, 0.85)"
+              : "rgba(232, 198, 139, 0.85)";
     context.stroke();
     context.restore();
 
@@ -1472,6 +1644,99 @@
       context.fill();
       context.restore();
 
+      // Safe Boarding Gap Bridge, Frost Lock Clamps & Freeze Countdown Ring
+      if (gear.frozen && freezeState && freezeState.active) {
+        const remainFrac = Math.max(0, (freezeState.lockUntil - time) / freezeState.duration);
+        const warning = remainFrac < 0.22;
+        const ringColor = warning ? COLORS.gold : "#c9ffff";
+
+        // 1) Animated circular freeze countdown ring around the outer boundary
+        context.save();
+        context.strokeStyle = "rgba(182, 248, 255, 0.2)";
+        context.lineWidth = 4;
+        context.beginPath();
+        context.arc(gear.x, gear.y, gear.outerRadius + 9, 0, Math.PI * 2);
+        context.stroke();
+
+        context.strokeStyle = ringColor;
+        context.shadowColor = ringColor;
+        context.shadowBlur = 12;
+        context.lineWidth = 4;
+        context.lineCap = "round";
+        context.beginPath();
+        context.arc(
+          gear.x,
+          gear.y,
+          gear.outerRadius + 9,
+          -Math.PI / 2,
+          -Math.PI / 2 + remainFrac * Math.PI * 2,
+        );
+        context.stroke();
+        context.restore();
+
+        // 2) 6 sliding diamond frost lock-clamps gripping the frozen gear
+        const clampDist = gear.outerRadius + 15 - freezeState.lockProgress * 12;
+        context.save();
+        context.translate(gear.x, gear.y);
+        context.fillStyle = "#e6ffff";
+        context.strokeStyle = "#317b8a";
+        context.lineWidth = 1.2;
+        context.shadowColor = "#9bf2ff";
+        context.shadowBlur = 10;
+        for (let c = 0; c < 6; c += 1) {
+          const ca = freezeState.safeAngle + (c * Math.PI) / 3;
+          context.save();
+          context.rotate(ca);
+          context.beginPath();
+          context.moveTo(clampDist + 5, 0);
+          context.lineTo(clampDist, -4);
+          context.lineTo(clampDist - 4, 0);
+          context.lineTo(clampDist, 4);
+          context.closePath();
+          context.fill();
+          context.stroke();
+          context.restore();
+        }
+        context.restore();
+
+        // 3) Crisp Safe Boarding Gap corridor from LANTERN edge to frozen Target Gear
+        const bridgeStartX = GRID_OBSTACLE.right - 2;
+        const bridgeEndX = gear.x - gear.outerRadius - 2;
+        const bridgeY = gear.y;
+        if (bridgeEndX > bridgeStartX + 12) {
+          context.save();
+          context.fillStyle = "rgba(145, 229, 220, 0.14)";
+          context.strokeStyle = warning ? "rgba(240, 191, 104, 0.72)" : "rgba(200, 252, 255, 0.78)";
+          context.lineWidth = 1.5;
+          roundedRect(bridgeStartX, bridgeY - 12, bridgeEndX - bridgeStartX, 24, 6, context.fillStyle, context.strokeStyle);
+
+          // Animated boarding chevrons guiding left -> right into the safe gap
+          const travel = ((time * 0.045) % 16);
+          context.strokeStyle = "#e3ffff";
+          context.lineWidth = 1.8;
+          context.lineCap = "round";
+          context.lineJoin = "round";
+          for (let cx = bridgeStartX + 8 + travel; cx < bridgeEndX - 8; cx += 16) {
+            context.beginPath();
+            context.moveTo(cx - 4, bridgeY - 5);
+            context.lineTo(cx + 2, bridgeY);
+            context.lineTo(cx - 4, bridgeY + 5);
+            context.stroke();
+          }
+
+          // Compact boarding gap label
+          const midX = (bridgeStartX + bridgeEndX) / 2;
+          roundedRect(midX - 36, bridgeY - 30, 72, 15, 5, "rgba(18, 48, 56, 0.92)", "rgba(195, 252, 255, 0.75)");
+          context.textAlign = "center";
+          context.fillStyle = "#e2ffff";
+          context.font = "700 8px 'Segoe UI', sans-serif";
+          context.letterSpacing = "0.8px";
+          context.fillText("SAFE GAP", midX, bridgeY - 19.5);
+          context.letterSpacing = "0px";
+          context.restore();
+        }
+      }
+
       // Captured stroboscopic imprint (cyan on correct alignment, coral + error wedge on miss)
       if (capturedStroke && time < capturedStroke.until) {
         const capFade = (capturedStroke.until - time) / capturedStroke.duration;
@@ -1590,15 +1855,22 @@
       context.restore();
     });
 
-    // Collision & boost sparks
+    // Collision, boost & frost crystal sparks
     sparks.forEach((p) => {
       const fade = p.life / p.maxLife;
       context.save();
       context.globalAlpha = fade;
       context.fillStyle = p.color;
-      context.beginPath();
-      context.arc(p.x, p.y, p.size * (0.5 + fade * 0.5), 0, Math.PI * 2);
-      context.fill();
+      if (p.shape === "frost") {
+        const s = p.size * (0.55 + fade * 0.55);
+        context.translate(p.x, p.y);
+        context.rotate(Math.PI / 4);
+        context.fillRect(-s / 2, -s / 2, s, s);
+      } else {
+        context.beginPath();
+        context.arc(p.x, p.y, p.size * (0.5 + fade * 0.5), 0, Math.PI * 2);
+        context.fill();
+      }
       context.restore();
     });
 
@@ -1607,13 +1879,17 @@
       const g = hoveredGear;
       const rpm = Math.round(Math.abs(g.angularVelocity) * (60 / (Math.PI * 2)));
       const dir = g.angularVelocity >= 0 ? "CW" : "CCW";
-      const state = g.collisionFlash > 0.1
-        ? "COLLIDING"
-        : g.meshedIds.size > 0
-          ? `MESH×${g.meshedIds.size}`
-          : "FREE";
+      const state = g.frozen
+        ? "FROZEN · SAFE GAP"
+        : g.frozenByTrain
+          ? "LOCKED BY TRAIN"
+          : g.collisionFlash > 0.1
+            ? "COLLIDING"
+            : g.meshedIds.size > 0
+              ? `MESH×${g.meshedIds.size}`
+              : "FREE";
       const line1 = `${g.label} · ${g.teeth}T`;
-      const line2 = `${rpm} RPM ${dir} · ${state}`;
+      const line2 = g.frozen || g.frozenByTrain ? state : `${rpm} RPM ${dir} · ${state}`;
       const boxW = 128;
       const boxH = 34;
       let bx = g.x - boxW / 2;
@@ -1897,11 +2173,20 @@
     context.font = "600 11px 'Segoe UI', sans-serif";
     context.fillText(`TURNS  ${String(moves).padStart(2, "0")}`, 500, 641);
 
+    const isFrozen = gamePhase === GAME_PHASE.FROZEN && freezeState && freezeState.active;
     const flashing = performance.now() < flashUntil;
-    roundedRect(665, 610, 110, 38, 12, "rgba(145, 229, 220, 0.1)", "rgba(145, 229, 220, 0.38)");
-    context.fillStyle = flashing ? COLORS.cyan : "#b4d7cf";
+    roundedRect(
+      655,
+      610,
+      122,
+      38,
+      12,
+      isFrozen ? "rgba(86, 178, 196, 0.22)" : "rgba(145, 229, 220, 0.1)",
+      isFrozen ? "rgba(195, 252, 255, 0.78)" : "rgba(145, 229, 220, 0.38)",
+    );
+    context.fillStyle = isFrozen ? "#e2ffff" : flashing ? COLORS.cyan : "#b4d7cf";
     context.font = "600 10px 'Segoe UI', sans-serif";
-    context.fillText(flashing ? "FLASHING" : "FLASH · SPACE", 720, 634);
+    context.fillText(isFrozen ? "RELEASE · SPACE" : flashing ? "FLASHING" : "FLASH · SPACE", 716, 634);
 
     roundedRect(790, 610, 94, 38, 12, "rgba(240, 191, 104, 0.1)", "rgba(240, 191, 104, 0.35)");
     context.fillStyle = COLORS.gold;
@@ -2064,6 +2349,11 @@
   }
 
   function boostGear(gear, amount = 7.5) {
+    if (gear.frozen || gear.frozenByTrain) {
+      spawnRipple(gear.x, gear.y, gear.outerRadius * 0.75, "#d8ffff");
+      gameStatus.textContent = `${gear.label} is frozen at the safe boarding gap. Press Space to release.`;
+      return;
+    }
     const dir = Math.sign(gear.angularVelocity) || 1;
     gear.angularVelocity = clampAngular(gear.angularVelocity + dir * amount);
     gear.boostFlash = 1;
@@ -2074,6 +2364,9 @@
   }
 
   function boostAllGears() {
+    if (freezeState && freezeState.active) {
+      unfreezeGears(performance.now(), false);
+    }
     gears.forEach((gear) => {
       const dir = Math.sign(gear.angularVelocity) || 1;
       gear.angularVelocity = clampAngular(gear.angularVelocity + dir * 7);
@@ -2118,6 +2411,12 @@
 
   function triggerFlash() {
     const now = performance.now();
+    if (freezeState && freezeState.active) {
+      if (now >= freezeState.minReleaseAt) {
+        unfreezeGears(now, true);
+      }
+      return;
+    }
     if (now < strobeCooldownUntil) {
       return;
     }
@@ -2147,42 +2446,34 @@
       const signedLabel = `${state.timingSign >= 0 ? "+" : "−"}${errDeg}°`;
 
       if (state.inWindow) {
-        // CORRECT ALIGNMENT — stroboscopic ink-stroke freeze!
+        // CORRECT ALIGNMENT — freeze Target Gear & train at the safe boarding gap!
         strobeHits += 1;
         strobeStreak += 1;
         strobeBestStreak = Math.max(strobeBestStreak, strobeStreak);
-        target.litUntil = now + 1850;
+        target.litUntil = now + levels[selectedLevel].freezeMs;
         target.boostFlash = 1;
-        gearLitUntil = now + 1850;
+        gearLitUntil = now + levels[selectedLevel].freezeMs;
         capturedStroke = {
-          angle: target.angle,
+          angle: state.gateAngle,
           gateAngle: state.gateAngle,
           correct: true,
           duration: 1900,
           until: now + 1900,
         };
-        spawnRipple(target.x, target.y, target.outerRadius * 0.85, COLORS.cyan);
-        spawnRipple(state.hit.endpoint.x, state.hit.endpoint.y, 10, state.isPerfect ? COLORS.gold : COLORS.cyan);
-        spawnSparks(
-          state.hit.endpoint.x,
-          state.hit.endpoint.y,
-          -Math.cos(aimAngle),
-          -Math.sin(aimAngle),
-          state.isPerfect ? 20 : 14,
-          state.isPerfect ? COLORS.gold : COLORS.cyan,
-        );
+        freezeGearTrain(target, state.gateAngle, now);
+        spawnRipple(state.hit.endpoint.x, state.hit.endpoint.y, 10, state.isPerfect ? COLORS.gold : "#d8ffff");
         spawnFeedback({
           correct: true,
           perfect: state.isPerfect,
-          title: state.isPerfect ? "PERFECT SYNC" : "ALIGNED!",
-          detail: `Δ ${errDeg}° · Streak ×${strobeStreak}`,
+          title: state.isPerfect ? "PERFECT FREEZE" : "GEAR FROZEN!",
+          detail: `Safe gap locked ${(levels[selectedLevel].freezeMs / 1000).toFixed(1)}s · Δ ${errDeg}°`,
           x: target.x,
-          y: target.y - target.outerRadius - 26,
-          duration: 1700,
+          y: target.y - target.outerRadius - 28,
+          duration: 2100,
         });
         gameStatus.textContent = state.isPerfect
-          ? `Perfect stroboscopic alignment (${errDeg}° off). Streak ${strobeStreak}.`
-          : `Ink stroke aligned (${errDeg}° off). Streak ${strobeStreak}.`;
+          ? `Perfect sync! Target gear frozen at safe boarding gap for ${(levels[selectedLevel].freezeMs / 1000).toFixed(1)} seconds.`
+          : `Aligned! Target gear frozen at safe boarding gap (${errDeg}° off).`;
       } else {
         // INCORRECT TIMING — hit Target Gear, but stroke missed the gate window
         strobeMisses += 1;
@@ -2263,6 +2554,9 @@
     tile.exits = tile.exits.map((direction) => rotate(direction, 1));
     moves += 1;
     won = hasWon();
+    if (won) {
+      gamePhase = GAME_PHASE.SOLVED;
+    }
     gameStatus.textContent = won
       ? `Shutter aligned. Lantern lit in ${moves} turns.`
       : `Shutter row ${selectedCell.row + 1}, column ${selectedCell.column + 1} turned. ${moves} turns.`;
@@ -2293,7 +2587,7 @@
     const boostButton = point.x >= 232 && point.x <= 330 && point.y >= 610 && point.y <= 648;
     const pauseButton = point.x >= 342 && point.x <= 414 && point.y >= 610 && point.y <= 648;
     const resetButton = point.x >= 790 && point.x <= 884 && point.y >= 610 && point.y <= 648;
-    const flashButton = point.x >= 665 && point.x <= 775 && point.y >= 610 && point.y <= 648;
+    const flashButton = point.x >= 655 && point.x <= 777 && point.y >= 610 && point.y <= 648;
     if (boundsButton) {
       toggleBoundsOverlay();
       return;
@@ -2317,6 +2611,10 @@
 
     const gear = findGearAt(point, 6);
     if (gear) {
+      if (gear.frozen || gear.frozenByTrain) {
+        boostGear(gear);
+        return;
+      }
       draggedGear = gear;
       dragOffset = { x: point.x - gear.x, y: point.y - gear.y };
       dragLastPoint = { x: point.x, y: point.y };
@@ -2373,7 +2671,7 @@
       return;
     }
     const gear = findGearAt(toDesignCoordinates(event), 6);
-    if (gear) {
+    if (gear && !gear.frozen && !gear.frozenByTrain) {
       gear.angularVelocity = -gear.angularVelocity;
       gear.baseSpeed = -gear.baseSpeed;
       gear.boostFlash = 1;
@@ -2388,7 +2686,7 @@
         return;
       }
       const gear = findGearAt(toDesignCoordinates(event), 8);
-      if (gear) {
+      if (gear && !gear.frozen && !gear.frozenByTrain) {
         event.preventDefault();
         const delta = event.deltaY < 0 ? 2.2 : -2.2;
         gear.angularVelocity = clampAngular(gear.angularVelocity + delta);
