@@ -540,21 +540,50 @@
 
     const progress = 1 - remaining / FLASH_DURATION;
     const fade = remaining / FLASH_DURATION;
-    const source = getTileCenter(selectedCell.row, selectedCell.column);
+    const muzzle = {
+      x: RIG_ORIGIN.x + Math.cos(aimAngle) * 78,
+      y: RIG_ORIGIN.y + Math.sin(aimAngle) * 78,
+    };
+    const endpoint = {
+      x: muzzle.x + Math.cos(aimAngle) * 720,
+      y: muzzle.y + Math.sin(aimAngle) * 720,
+    };
     context.save();
-    context.fillStyle = `rgba(242, 229, 198, ${0.12 * fade})`;
-    context.fillRect(88, 52, 824, 616);
+    context.beginPath();
+    context.rect(78, 42, 844, 636);
+    context.clip();
+    context.fillStyle = `rgba(242, 229, 198, ${0.1 * fade})`;
+    context.fillRect(78, 42, 844, 636);
+    context.lineCap = "round";
+    context.shadowColor = COLORS.cyan;
+    context.shadowBlur = 26;
+    context.strokeStyle = `rgba(145, 229, 220, ${0.23 * fade})`;
+    context.lineWidth = 34 * fade;
+    context.beginPath();
+    context.moveTo(muzzle.x, muzzle.y);
+    context.lineTo(endpoint.x, endpoint.y);
+    context.stroke();
+    const beam = context.createLinearGradient(muzzle.x, muzzle.y, endpoint.x, endpoint.y);
+    beam.addColorStop(0, `rgba(247, 255, 237, ${0.98 * fade})`);
+    beam.addColorStop(0.5, `rgba(145, 229, 220, ${0.82 * fade})`);
+    beam.addColorStop(1, `rgba(145, 229, 220, ${0.35 * fade})`);
+    context.shadowBlur = 14;
+    context.strokeStyle = beam;
+    context.lineWidth = 5 * fade;
+    context.beginPath();
+    context.moveTo(muzzle.x, muzzle.y);
+    context.lineTo(endpoint.x, endpoint.y);
+    context.stroke();
+
     context.strokeStyle = `rgba(145, 229, 220, ${0.75 * fade})`;
     context.lineWidth = 3;
-    context.shadowColor = COLORS.cyan;
-    context.shadowBlur = 20;
     context.beginPath();
-    context.arc(source.x, source.y, 12 + progress * 235, 0, Math.PI * 2);
+    context.arc(muzzle.x, muzzle.y, 10 + progress * 80, 0, Math.PI * 2);
     context.stroke();
     context.strokeStyle = `rgba(240, 191, 104, ${0.58 * fade})`;
     context.lineWidth = 1.5;
     context.beginPath();
-    context.arc(source.x, source.y, 8 + progress * 165, 0, Math.PI * 2);
+    context.arc(muzzle.x, muzzle.y, 5 + progress * 52, 0, Math.PI * 2);
     context.stroke();
     context.restore();
   }
@@ -562,8 +591,9 @@
   function drawFooter() {
     context.textAlign = "center";
     context.fillStyle = COLORS.muted;
-    context.font = "11px 'Segoe UI', sans-serif";
-    context.fillText("ARROWS SELECT  ·  ENTER TURN  ·  SPACE STROBE  ·  CLICK A SHUTTER TO TURN", 500, 590);
+    context.font = "10px 'Segoe UI', sans-serif";
+    context.fillText("ARROWS SELECT  ·  ENTER TURN  ·  A / D AIM  ·  SPACE FLASH  ·  R RESET", 500, 580);
+    context.fillText("CLICK A DISC TO TURN  ·  CLICK OR DRAG THE RIG TOWARD THE GEAR", 500, 596);
 
     context.fillStyle = "rgba(216, 200, 164, 0.16)";
     roundedRect(424, 618, 152, 36, 18, "rgba(32, 45, 54, 0.7)");
@@ -614,12 +644,15 @@
     drawBackground(time);
     drawFrame();
     drawHeader(time);
+    drawAimGuide();
     for (let row = 0; row < GRID_SIZE; row += 1) {
       for (let column = 0; column < GRID_SIZE; column += 1) {
         drawTile(row, column);
       }
     }
+    drawStroboscopeRig(time);
     drawEndpoints(time);
+    drawTargetGear(time);
     drawStrobeFlash(time);
     drawFooter();
     context.restore();
