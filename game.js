@@ -118,6 +118,99 @@
   let gamePhase = GAME_PHASE.AIMING;
   let freezeState = null;
   let freezeCount = 0;
+  let safeCrossings = 0;
+  let crossingState = {
+    active: false,
+    progress: 0,
+    duration: 0.68,
+    startX: 0,
+    startY: 0,
+    endX: 0,
+    endY: 0,
+    side: "left",
+    trail: [],
+    blockedFlash: 0,
+    blockedReason: "",
+  };
+
+  function getBoardingEndpoints(target) {
+    return {
+      left: { x: GRID_OBSTACLE.right + 8, y: target.y },
+      right: { x: target.x + target.outerRadius + 24, y: target.y },
+    };
+  }
+
+  function canSafelyCross() {
+    const target = getTargetGear();
+    if (!target || !freezeState || !freezeState.active || !target.frozen) {
+      return { ok: false, reason: "Freeze gear at safe gap first" };
+    }
+    if (freezeState.lockProgress < 0.96) {
+      return { ok: false, reason: "Gear still locking into position" };
+    }
+    const diff = Math.abs(normalizeAngle(target.angle - freezeState.safeAngle));
+    if (diff > 0.12) {
+      return { ok: false, reason: "Safe gap not aligned with dock" };
+    }
+    if (crossingState.active) {
+      return { ok: false, reason: "Crossing in progress" };
+    }
+    return { ok: true, reason: "Safe boarding gap locked open" };
+  }
+
+  function attemptCrossing() {
+    const now = performance.now();
+    const target = getTargetGear();
+    if (!target) {
+      return;
+    }
+    const check = canSafelyCross();
+    const docks = getBoardingEndpoints(target);
+    const origin = crossingState.side === "left" ? docks.left : docks.right;
+    const destination = crossingState.side === "left" ? docks.right : docks.left;
+
+    if (!check.ok) {
+      crossingState.blockedFlash = 1;
+      crossingState.blockedReason = check.reason;
+      screenShake = 5.5;
+      frameGlow = { color: "coral", strength: 0.75 };
+      spawnRipple(origin.x, origin.y, 16, COLORS.coral);
+      spawnSparks(
+        origin.x,
+        origin.y,
+        crossingState.side === "left" ? -1 : 1,
+        0,
+        9,
+        COLORS.coral,
+      );
+      strobeFeedback = {
+        correct: false,
+        perfect: false,
+        title: "CROSSING BLOCKED",
+        detail: check.reason,
+        x: target.x,
+        y: target.y - target.outerRadius - 28,
+        duration: 1400,
+        until: now + 1400,
+      };
+      gameStatus.textContent = `Crossing blocked. ${check.reason}.`;
+      return;
+    }
+
+    // Keep the gear safely frozen until the crossing finishes
+    if (freezeState && freezeState.lockUntil < now + 950) {
+      freezeState.lockUntil = now + 950;
+    }
+    crossingState.active = true;
+    crossingState.progress = 0;
+    crossingState.startX = origin.x;
+    crossingState.startY = origin.y;
+    crossingState.endX = destination.x;
+    crossingState.endY = destination.y;
+    crossingState.trail = [];
+    spawnRipple(origin.x, origin.y, 12, "#e2ffff");
+    gameStatus.textContent = "Crossing through the frozen safe boarding gap...";
+  }
 
   function freezeGearTrain(target, safeAngle, now) {
     const duration = levels[selectedLevel].freezeMs;
@@ -346,6 +439,20 @@
     gamePhase = GAME_PHASE.AIMING;
     freezeState = null;
     freezeCount = 0;
+    safeCrossings = 0;
+    crossingState = {
+      active: false,
+      progress: 0,
+      duration: 0.68,
+      startX: 0,
+      startY: 0,
+      endX: 0,
+      endY: 0,
+      side: "left",
+      trail: [],
+      blockedFlash: 0,
+      blockedReason: "",
+    };
 
     const target = makeGear({
       id: "target",
@@ -501,10 +608,48 @@
       const elapsedLock = time - freezeState.startTime;
       const t = Math.max(0, Math.min(1, elapsedLock / FREEZE_LOCK_ANIM_MS));
       freezeState.lockProgress = 1 - Math.pow(1 - t, 3);
-      if (time >= freezeState.lockUntil) {
+      if (time >= freezeState.lockUntil && !crossingState.active) {
         unfreezeGears(time, true);
       }
     }
+
+    // Update crossing marker & safe-gap trail animation
+    crossingState.blockedFlash = Math.max(0, crossingState.blockedFlash - dt * 2.8);
+    if (crossingState.active) {
+      crossingState.progress = Math.min(1, crossingState.progress + dt / crossingState.duration);
+      const ease = crossingState.progress < 0.5
+        ? 4 * crossingState.progress * crossingState.progress * crossingState.progress
+        : 1 - Math.pow(-2 * crossingState.progress + 2, 3) / 2;
+      const cx = crossingState.startX + (crossingState.endX - crossingState.startX) * ease;
+      const cy = crossingState.startY + (crossingState.endY - crossingState.startY) * ease;
+      crossingState.trail.unshift({ x: cx, y: cy, life: 0.34 });
+      if (crossingState.trail.length > 18) {
+        crossingState.trail.pop();
+      }
+      if (crossingState.progress >= 1) {
+        crossingState.active = false;
+        crossingState.side = crossingState.side === "left" ? "right" : "left";
+        safeCrossings += 1;
+        spawnRipple(cx, cy, 24, "#b8fff0");
+        spawnSparks(cx, cy, crossingState.side === "right" ? 1 : -1, 0, 14, COLORS.gold);
+        frameGlow = { color: "cyan", strength: 0.9 };
+        strobeFeedback = {
+          correct: true,
+          perfect: true,
+          title: "SAFE CROSSING!",
+          detail: `Crossed safely ×${safeCrossings}`,
+          x: cx,
+          y: cy - 42,
+          duration: 1600,
+          until: time + 1600,
+        };
+        gameStatus.textContent = `Safe crossing complete! Total crossings: ${safeCrossings}.`;
+      }
+    }
+    crossingState.trail.forEach((pt) => {
+      pt.life -= dt;
+    });
+    crossingState.trail = crossingState.trail.filter((pt) => pt.life > 0);
 
     gears.forEach((gear) => {
       gear.collisionFlash = Math.max(0, gear.collisionFlash - dt * 3.2);
@@ -1274,19 +1419,37 @@
     context.restore();
   }
 
+  function isGapTooth(gear, toothIndex) {
+    if (toothIndex === 0) {
+      return true;
+    }
+    if (gear.role === "target" && toothIndex === Math.floor(gear.teeth / 2)) {
+      return true;
+    }
+    return false;
+  }
+
   function drawGearPath(gear, angleOverride = gear.angle) {
     const stepAngle = (Math.PI * 2) / gear.teeth;
+    const gapRoot = Math.max(gear.hubRadius + 5, gear.innerRadius - 5.5);
     context.beginPath();
     for (let tooth = 0; tooth < gear.teeth; tooth += 1) {
       const base = angleOverride + tooth * stepAngle;
-      const pts = [
-        [-0.30, gear.innerRadius],
-        [-0.21, gear.innerRadius],
-        [-0.12, gear.outerRadius],
-        [0.12, gear.outerRadius],
-        [0.21, gear.innerRadius],
-        [0.30, gear.innerRadius],
-      ];
+      const pts = isGapTooth(gear, tooth)
+        ? [
+          [-0.36, gear.innerRadius],
+          [-0.28, gapRoot],
+          [0.28, gapRoot],
+          [0.36, gear.innerRadius],
+        ]
+        : [
+          [-0.30, gear.innerRadius],
+          [-0.21, gear.innerRadius],
+          [-0.12, gear.outerRadius],
+          [0.12, gear.outerRadius],
+          [0.21, gear.innerRadius],
+          [0.30, gear.innerRadius],
+        ];
       pts.forEach(([fraction, radius], index) => {
         const a = base + fraction * stepAngle;
         const px = gear.x + Math.cos(a) * radius;
@@ -1539,9 +1702,10 @@
       context.arc(gear.x, gear.y, windowOuter + 1.5, 0, Math.PI * 2);
       context.stroke();
 
+      const spokePhase = gear.role === "target" ? Math.PI / gear.spokes : 0;
       for (let s = 0; s < gear.spokes; s += 1) {
-        const a0 = gear.angle + (s * Math.PI * 2) / gear.spokes + 0.19;
-        const a1 = gear.angle + ((s + 1) * Math.PI * 2) / gear.spokes - 0.19;
+        const a0 = gear.angle + spokePhase + (s * Math.PI * 2) / gear.spokes + 0.19;
+        const a1 = gear.angle + spokePhase + ((s + 1) * Math.PI * 2) / gear.spokes - 0.19;
         if (a1 > a0) {
           context.beginPath();
           context.arc(gear.x, gear.y, windowOuter, a0, a1);
@@ -1578,6 +1742,65 @@
     context.arc(gear.x, gear.y, Math.max(2.5, gear.hubRadius * 0.36), 0, Math.PI * 2);
     context.fillStyle = "#152028";
     context.fill();
+
+    // Highlight carved safe boarding gap on every gear so crossing bays stand out clearly
+    const gapIndices = gear.role === "target" ? [0, Math.floor(gear.teeth / 2)] : [0];
+    const gapHalfArc = ((Math.PI * 2) / gear.teeth) * 0.42;
+    const isTarget = gear.role === "target";
+    const gapGlowActive = isTarget && (isFrozen || time < gear.litUntil);
+    context.save();
+    gapIndices.forEach((toothIdx) => {
+      const centerAngle = gear.angle + toothIdx * ((Math.PI * 2) / gear.teeth);
+      const aStart = centerAngle - gapHalfArc;
+      const aEnd = centerAngle + gapHalfArc;
+      const isPrimary = toothIdx === 0;
+      const fillAlpha = isTarget
+        ? gapGlowActive
+          ? isPrimary ? 0.42 : 0.28
+          : isPrimary ? 0.24 : 0.12
+        : 0.16;
+      const strokeColor = isTarget
+        ? gapGlowActive
+          ? "#c7ffff"
+          : isPrimary ? "rgba(145, 229, 220, 0.9)" : "rgba(145, 229, 220, 0.5)"
+        : "rgba(145, 229, 220, 0.45)";
+
+      // Glowing open safe bay wedge right through the missing tooth slot
+      context.beginPath();
+      context.arc(gear.x, gear.y, gear.outerRadius + 2.5, aStart, aEnd);
+      context.arc(gear.x, gear.y, Math.max(gear.hubRadius + 4, gear.innerRadius - 5), aEnd, aStart, true);
+      context.closePath();
+      context.fillStyle = `rgba(110, 240, 225, ${fillAlpha})`;
+      context.fill();
+      context.strokeStyle = strokeColor;
+      context.lineWidth = isTarget && isPrimary ? 1.8 : 1.2;
+      context.stroke();
+
+      // Side guardrail tick caps framing the safe gap edges
+      [aStart, aEnd].forEach((edgeAngle) => {
+        const r0 = Math.max(gear.hubRadius + 5, gear.innerRadius - 4);
+        const r1 = gear.outerRadius + (isTarget && isPrimary ? 5 : 2.5);
+        context.beginPath();
+        context.moveTo(gear.x + Math.cos(edgeAngle) * r0, gear.y + Math.sin(edgeAngle) * r0);
+        context.lineTo(gear.x + Math.cos(edgeAngle) * r1, gear.y + Math.sin(edgeAngle) * r1);
+        context.strokeStyle = isTarget && isPrimary ? "#d6ffff" : "rgba(145, 229, 220, 0.65)";
+        context.lineWidth = isTarget && isPrimary ? 2.2 : 1.4;
+        context.stroke();
+      });
+
+      // Outer green-cyan safe arc marker over primary boarding gap
+      if (isTarget && isPrimary) {
+        context.beginPath();
+        context.arc(gear.x, gear.y, gear.outerRadius + 5.5, aStart + 0.04, aEnd - 0.04);
+        context.strokeStyle = isFrozen ? "#e8ffff" : "#80ffe8";
+        context.lineWidth = isFrozen ? 3 : 2.2;
+        context.shadowColor = COLORS.cyan;
+        context.shadowBlur = isFrozen ? 12 : 8;
+        context.stroke();
+        context.shadowBlur = 0;
+      }
+    });
+    context.restore();
 
     // High-contrast timing index dot on tooth #0 so speed & direction pop
     const dotRadius = (gear.outerRadius + gear.innerRadius) / 2 - 1;
@@ -1699,42 +1922,72 @@
         }
         context.restore();
 
-        // 3) Crisp Safe Boarding Gap corridor from LANTERN edge to frozen Target Gear
-        const bridgeStartX = GRID_OBSTACLE.right - 2;
-        const bridgeEndX = gear.x - gear.outerRadius - 2;
+        // 3) Crisp Safe Boarding Gap corridor spanning BOTH sides through the aligned frozen gear
+        const docks = getBoardingEndpoints(gear);
+        const bridgeStartX = docks.left.x;
+        const bridgeEndX = gear.x - gear.outerRadius - 1;
+        const exitStartX = gear.x + gear.outerRadius + 1;
+        const exitEndX = docks.right.x;
         const bridgeY = gear.y;
-        if (bridgeEndX > bridgeStartX + 12) {
-          context.save();
-          context.fillStyle = "rgba(145, 229, 220, 0.14)";
-          context.strokeStyle = warning ? "rgba(240, 191, 104, 0.72)" : "rgba(200, 252, 255, 0.78)";
-          context.lineWidth = 1.5;
-          roundedRect(bridgeStartX, bridgeY - 12, bridgeEndX - bridgeStartX, 24, 6, context.fillStyle, context.strokeStyle);
+        const crossDir = crossingState.side === "left" ? 1 : -1;
+        const travel = ((time * 0.045) % 14) * crossDir;
 
-          // Animated boarding chevrons guiding left -> right into the safe gap
-          const travel = ((time * 0.045) % 16);
-          context.strokeStyle = "#e3ffff";
-          context.lineWidth = 1.8;
-          context.lineCap = "round";
-          context.lineJoin = "round";
-          for (let cx = bridgeStartX + 8 + travel; cx < bridgeEndX - 8; cx += 16) {
+        context.save();
+        // Left entry lane
+        if (bridgeEndX > bridgeStartX + 4) {
+          context.fillStyle = "rgba(110, 240, 225, 0.2)";
+          context.strokeStyle = warning ? "rgba(240, 191, 104, 0.85)" : "rgba(200, 252, 255, 0.88)";
+          context.lineWidth = 1.6;
+          roundedRect(bridgeStartX, bridgeY - 12, bridgeEndX - bridgeStartX, 24, 6, context.fillStyle, context.strokeStyle);
+        }
+        // Central pass-through guide straight across the frozen open boarding gaps
+        context.fillStyle = "rgba(110, 240, 225, 0.16)";
+        context.strokeStyle = warning ? "rgba(240, 191, 104, 0.65)" : "rgba(182, 255, 248, 0.68)";
+        context.setLineDash([4, 4]);
+        context.lineWidth = 1.3;
+        roundedRect(
+          bridgeEndX - 1,
+          bridgeY - 11,
+          exitStartX - bridgeEndX + 2,
+          22,
+          4,
+          context.fillStyle,
+          context.strokeStyle,
+        );
+        context.setLineDash([]);
+        // Right exit lane to landing dock
+        if (exitEndX > exitStartX + 4) {
+          context.fillStyle = "rgba(110, 240, 225, 0.2)";
+          context.strokeStyle = warning ? "rgba(240, 191, 104, 0.85)" : "rgba(200, 252, 255, 0.88)";
+          context.lineWidth = 1.6;
+          roundedRect(exitStartX, bridgeY - 12, exitEndX - exitStartX, 24, 6, context.fillStyle, context.strokeStyle);
+        }
+
+        // Animated boarding chevrons flowing in the player's next crossing direction
+        context.strokeStyle = "#e8ffff";
+        context.lineWidth = 1.8;
+        context.lineCap = "round";
+        context.lineJoin = "round";
+        for (let cx = bridgeStartX + 10; cx < exitEndX - 10; cx += 14) {
+          const px = cx + (travel % 14);
+          if (px > bridgeStartX + 6 && px < exitEndX - 6) {
             context.beginPath();
-            context.moveTo(cx - 4, bridgeY - 5);
-            context.lineTo(cx + 2, bridgeY);
-            context.lineTo(cx - 4, bridgeY + 5);
+            context.moveTo(px - 3 * crossDir, bridgeY - 4.5);
+            context.lineTo(px + 2.5 * crossDir, bridgeY);
+            context.lineTo(px - 3 * crossDir, bridgeY + 4.5);
             context.stroke();
           }
-
-          // Compact boarding gap label
-          const midX = (bridgeStartX + bridgeEndX) / 2;
-          roundedRect(midX - 36, bridgeY - 30, 72, 15, 5, "rgba(18, 48, 56, 0.92)", "rgba(195, 252, 255, 0.75)");
-          context.textAlign = "center";
-          context.fillStyle = "#e2ffff";
-          context.font = "700 8px 'Segoe UI', sans-serif";
-          context.letterSpacing = "0.8px";
-          context.fillText("SAFE GAP", midX, bridgeY - 19.5);
-          context.letterSpacing = "0px";
-          context.restore();
         }
+
+        // Crisp safe gap label badge
+        roundedRect(gear.x - 42, bridgeY + gear.outerRadius + 15, 84, 16, 6, "rgba(15, 48, 54, 0.94)", "rgba(185, 252, 255, 0.85)");
+        context.textAlign = "center";
+        context.fillStyle = "#e4ffff";
+        context.font = "700 8px 'Segoe UI', sans-serif";
+        context.letterSpacing = "0.9px";
+        context.fillText("CROSS · C", gear.x, bridgeY + gear.outerRadius + 26);
+        context.letterSpacing = "0px";
+        context.restore();
       }
 
       // Captured stroboscopic imprint (cyan on correct alignment, coral + error wedge on miss)
@@ -1873,6 +2126,92 @@
       }
       context.restore();
     });
+
+    // Draw Boarding Launch Docks, Gate Status & Player Crossing Marker
+    const target = getTargetGear();
+    if (target) {
+      const docks = getBoardingEndpoints(target);
+      const safeNow = canSafelyCross().ok;
+      const blocked = crossingState.blockedFlash > 0.05;
+
+      // Launch & landing dock pads
+      [docks.left, docks.right].forEach((dock, idx) => {
+        const isCurrent = (idx === 0 && crossingState.side === "left")
+          || (idx === 1 && crossingState.side === "right");
+        context.save();
+        context.beginPath();
+        context.arc(dock.x, dock.y, 11, 0, Math.PI * 2);
+        context.fillStyle = safeNow
+          ? "rgba(42, 116, 116, 0.75)"
+          : blocked && isCurrent
+            ? "rgba(130, 48, 42, 0.78)"
+            : "rgba(24, 35, 44, 0.85)";
+        context.fill();
+        context.lineWidth = isCurrent ? 2 : 1.4;
+        context.strokeStyle = safeNow
+          ? "#c9ffff"
+          : blocked && isCurrent
+            ? COLORS.coral
+            : isCurrent
+              ? "rgba(240, 191, 104, 0.78)"
+              : "rgba(145, 229, 220, 0.35)";
+        context.stroke();
+        context.restore();
+      });
+
+      // Crossing trail when dashing through the safe boarding gap
+      crossingState.trail.forEach((pt) => {
+        const alpha = pt.life / 0.34;
+        context.save();
+        context.globalAlpha = alpha * 0.65;
+        context.fillStyle = "#b8fff0";
+        context.beginPath();
+        context.arc(pt.x, pt.y, 5.5 * alpha + 1.5, 0, Math.PI * 2);
+        context.fill();
+        context.restore();
+      });
+
+      // Player ink-runner / crossing orb
+      let markerX = crossingState.side === "left" ? docks.left.x : docks.right.x;
+      let markerY = crossingState.side === "left" ? docks.left.y : docks.right.y;
+      if (crossingState.active) {
+        const t = crossingState.progress;
+        const ease = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+        markerX = crossingState.startX + (crossingState.endX - crossingState.startX) * ease;
+        markerY = crossingState.startY + (crossingState.endY - crossingState.startY) * ease;
+      } else if (blocked) {
+        const dir = crossingState.side === "left" ? 1 : -1;
+        markerX += Math.sin(crossingState.blockedFlash * Math.PI * 3) * 5 * dir;
+      }
+
+      context.save();
+      context.shadowColor = blocked ? COLORS.coral : safeNow || crossingState.active ? "#d4ffff" : COLORS.gold;
+      context.shadowBlur = safeNow || crossingState.active ? 16 : 9;
+      context.fillStyle = blocked ? COLORS.coral : safeNow || crossingState.active ? "#e8ffff" : COLORS.gold;
+      context.beginPath();
+      context.arc(markerX, markerY, crossingState.active ? 6.5 : 5.5, 0, Math.PI * 2);
+      context.fill();
+      context.strokeStyle = "#122028";
+      context.lineWidth = 1.6;
+      context.stroke();
+      context.restore();
+
+      // Blocked coral X sign on the edge if player tries to cross while spinning
+      if (blocked) {
+        const gx = target.x + (crossingState.side === "left" ? -target.outerRadius - 4 : target.outerRadius + 4);
+        context.save();
+        context.strokeStyle = `rgba(255, 126, 103, ${0.4 + crossingState.blockedFlash * 0.6})`;
+        context.lineWidth = 3;
+        context.lineCap = "round";
+        context.beginPath();
+        context.moveTo(gx - 6, target.y - 6);
+        context.lineTo(gx + 6, target.y + 6);
+        context.moveTo(gx + 6, target.y - 6);
+        context.lineTo(gx - 6, target.y + 6);
+        context.stroke();
+        context.restore();
+      }
+    }
 
     // Crisp hover tooltip pill for the hovered gear
     if (hoveredGear && !draggedGear) {
@@ -2133,64 +2472,78 @@
     context.textAlign = "center";
     context.fillStyle = COLORS.muted;
     context.font = "10px 'Segoe UI', sans-serif";
-    context.fillText("ARROWS SELECT  ·  ENTER TURN  ·  A / D AIM  ·  SPACE FLASH  ·  G BOOST  ·  B BOUNDS  ·  P PAUSE", 500, 580);
+    context.fillText("ARROWS SELECT  ·  ENTER TURN  ·  A / D AIM  ·  SPACE FLASH  ·  C CROSS  ·  G BOOST  ·  B BOUNDS  ·  P PAUSE", 500, 580);
     context.fillText("CLICK GEAR TO BOOST  ·  DBL-CLICK REVERSE  ·  SCROLL SPEED  ·  DRAG TO COLLIDE & MESH", 500, 596);
 
     roundedRect(
-      114,
-      610,
       106,
+      610,
+      96,
       38,
       12,
       showFullBounds ? "rgba(145, 229, 220, 0.18)" : "rgba(32, 45, 54, 0.72)",
       showFullBounds ? "rgba(145, 229, 220, 0.65)" : "rgba(216, 200, 164, 0.28)",
     );
     context.fillStyle = showFullBounds ? COLORS.cyan : COLORS.ink;
-    context.font = "600 10px 'Segoe UI', sans-serif";
-    context.fillText(showFullBounds ? "BOUNDS: FULL" : "BOUNDS · B", 167, 634);
+    context.font = "600 9.5px 'Segoe UI', sans-serif";
+    context.fillText(showFullBounds ? "BOUNDS: FULL" : "BOUNDS · B", 154, 634);
 
-    roundedRect(232, 610, 98, 38, 12, "rgba(240, 191, 104, 0.12)", "rgba(240, 191, 104, 0.42)");
+    roundedRect(212, 610, 86, 38, 12, "rgba(240, 191, 104, 0.12)", "rgba(240, 191, 104, 0.42)");
     context.fillStyle = COLORS.gold;
-    context.font = "600 10px 'Segoe UI', sans-serif";
-    context.fillText("BOOST · G", 281, 634);
+    context.font = "600 9.5px 'Segoe UI', sans-serif";
+    context.fillText("BOOST · G", 255, 634);
 
     roundedRect(
-      342,
+      308,
       610,
-      72,
+      64,
       38,
       12,
       gearsPaused ? "rgba(255, 126, 103, 0.16)" : "rgba(32, 45, 54, 0.72)",
       gearsPaused ? "rgba(255, 126, 103, 0.58)" : "rgba(216, 200, 164, 0.28)",
     );
     context.fillStyle = gearsPaused ? COLORS.coral : COLORS.ink;
-    context.font = "600 10px 'Segoe UI', sans-serif";
-    context.fillText(gearsPaused ? "PLAY" : "PAUSE", 378, 634);
+    context.font = "600 9.5px 'Segoe UI', sans-serif";
+    context.fillText(gearsPaused ? "PLAY" : "PAUSE", 340, 634);
 
     context.fillStyle = "rgba(216, 200, 164, 0.16)";
-    roundedRect(424, 618, 152, 36, 18, "rgba(32, 45, 54, 0.7)");
+    roundedRect(382, 616, 116, 32, 16, "rgba(32, 45, 54, 0.7)");
     context.fillStyle = COLORS.ink;
-    context.font = "600 11px 'Segoe UI', sans-serif";
-    context.fillText(`TURNS  ${String(moves).padStart(2, "0")}`, 500, 641);
+    context.font = "600 10.5px 'Segoe UI', sans-serif";
+    context.fillText(`TURNS  ${String(moves).padStart(2, "0")}`, 440, 636);
+
+    const crossReady = canSafelyCross().ok;
+    roundedRect(
+      508,
+      610,
+      128,
+      38,
+      12,
+      crossReady ? "rgba(70, 185, 175, 0.28)" : "rgba(42, 34, 38, 0.76)",
+      crossReady ? "rgba(185, 255, 245, 0.85)" : "rgba(255, 126, 103, 0.36)",
+    );
+    context.fillStyle = crossReady ? "#e6ffff" : "#cfa29a";
+    context.font = "600 9.5px 'Segoe UI', sans-serif";
+    context.fillText(crossReady ? `CROSS · C  (×${safeCrossings})` : "LOCKED · C", 572, 634);
 
     const isFrozen = gamePhase === GAME_PHASE.FROZEN && freezeState && freezeState.active;
     const flashing = performance.now() < flashUntil;
     roundedRect(
-      655,
+      646,
       610,
-      122,
+      130,
       38,
       12,
       isFrozen ? "rgba(86, 178, 196, 0.22)" : "rgba(145, 229, 220, 0.1)",
       isFrozen ? "rgba(195, 252, 255, 0.78)" : "rgba(145, 229, 220, 0.38)",
     );
     context.fillStyle = isFrozen ? "#e2ffff" : flashing ? COLORS.cyan : "#b4d7cf";
-    context.font = "600 10px 'Segoe UI', sans-serif";
-    context.fillText(isFrozen ? "RELEASE · SPACE" : flashing ? "FLASHING" : "FLASH · SPACE", 716, 634);
+    context.font = "600 9.5px 'Segoe UI', sans-serif";
+    context.fillText(isFrozen ? "RELEASE · SPACE" : flashing ? "FLASHING" : "FLASH · SPACE", 711, 634);
 
-    roundedRect(790, 610, 94, 38, 12, "rgba(240, 191, 104, 0.1)", "rgba(240, 191, 104, 0.35)");
+    roundedRect(786, 610, 102, 38, 12, "rgba(240, 191, 104, 0.1)", "rgba(240, 191, 104, 0.35)");
     context.fillStyle = COLORS.gold;
-    context.font = "600 11px 'Segoe UI', sans-serif";
+    context.font = "600 10.5px 'Segoe UI', sans-serif";
     context.fillText("RESHUFFLE", 837, 634);
     context.textAlign = "left";
 
@@ -2583,11 +2936,12 @@
       return;
     }
     const point = toDesignCoordinates(event);
-    const boundsButton = point.x >= 114 && point.x <= 220 && point.y >= 610 && point.y <= 648;
-    const boostButton = point.x >= 232 && point.x <= 330 && point.y >= 610 && point.y <= 648;
-    const pauseButton = point.x >= 342 && point.x <= 414 && point.y >= 610 && point.y <= 648;
-    const resetButton = point.x >= 790 && point.x <= 884 && point.y >= 610 && point.y <= 648;
-    const flashButton = point.x >= 655 && point.x <= 777 && point.y >= 610 && point.y <= 648;
+    const boundsButton = point.x >= 106 && point.x <= 202 && point.y >= 610 && point.y <= 648;
+    const boostButton = point.x >= 212 && point.x <= 298 && point.y >= 610 && point.y <= 648;
+    const pauseButton = point.x >= 308 && point.x <= 372 && point.y >= 610 && point.y <= 648;
+    const crossButton = point.x >= 508 && point.x <= 636 && point.y >= 610 && point.y <= 648;
+    const flashButton = point.x >= 646 && point.x <= 776 && point.y >= 610 && point.y <= 648;
+    const resetButton = point.x >= 786 && point.x <= 888 && point.y >= 610 && point.y <= 648;
     if (boundsButton) {
       toggleBoundsOverlay();
       return;
@@ -2600,6 +2954,10 @@
       toggleGearsPaused();
       return;
     }
+    if (crossButton) {
+      attemptCrossing();
+      return;
+    }
     if (resetButton) {
       resetPuzzle();
       return;
@@ -2607,6 +2965,18 @@
     if (flashButton) {
       triggerFlash();
       return;
+    }
+
+    // Direct click on either boarding dock pad triggers crossing attempt
+    const target = getTargetGear();
+    if (target) {
+      const docks = getBoardingEndpoints(target);
+      const nearLeftDock = Math.hypot(point.x - docks.left.x, point.y - docks.left.y) <= 18;
+      const nearRightDock = Math.hypot(point.x - docks.right.x, point.y - docks.right.y) <= 18;
+      if (nearLeftDock || nearRightDock) {
+        attemptCrossing();
+        return;
+      }
     }
 
     const gear = findGearAt(point, 6);
@@ -2724,6 +3094,8 @@
       adjustAim(-1);
     } else if (event.key.toLowerCase() === "d" && !event.repeat) {
       adjustAim(1);
+    } else if (event.key.toLowerCase() === "c" && !event.repeat) {
+      attemptCrossing();
     } else if (event.key.toLowerCase() === "g" && !event.repeat) {
       boostAllGears();
     } else if (event.key.toLowerCase() === "b" && !event.repeat) {
