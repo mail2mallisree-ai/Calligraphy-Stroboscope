@@ -8,10 +8,85 @@
     <link rel="stylesheet" href="style.css">
   </head>
   <body>
-    <main class="game-shell" aria-label="Calligraphy Stroboscope puzzle game">
-      <canvas id="game" aria-label="Rotate the calligraphy tiles to connect the light from the source to the goal">
+    <main class="game-shell" aria-label="Calligraphy Stroboscope">
+      <canvas id="game" class="game-canvas" aria-label="Rotate the calligraphy tiles to connect the light from the source to the goal">
         Your browser does not support HTML canvas.
       </canvas>
+      <button id="menu-return" class="menu-return" type="button" aria-label="Return to main menu">← Menu</button>
+
+      <section id="main-menu" class="menu-screen" aria-labelledby="menu-title">
+        <div class="menu-ornament ornament-left" aria-hidden="true">❧</div>
+        <div class="menu-ornament ornament-right" aria-hidden="true">❧</div>
+        <div class="menu-content">
+          <div class="menu-eyebrow"><span></span> AN INTERACTIVE INK PUZZLE <span></span></div>
+          <div class="title-seal" aria-hidden="true">
+            <span class="seal-glow"></span>
+            <span class="seal-character">光</span>
+            <span class="seal-ring"></span>
+          </div>
+          <h1 id="menu-title">Calligraphy<br><em>Stroboscope</em></h1>
+          <p class="menu-subtitle">Where every stroke leads the light.</p>
+          <div class="menu-rule"><span>✦</span></div>
+
+          <div class="menu-actions">
+            <button id="play-button" class="menu-button primary-button" type="button">
+              <span class="button-icon" aria-hidden="true">↗</span>
+              <span>Begin your journey</span>
+              <span class="button-arrow" aria-hidden="true">→</span>
+            </button>
+            <button id="instructions-button" class="menu-button" type="button">
+              <span class="button-icon" aria-hidden="true">⌘</span>
+              <span>How to play</span>
+              <span class="button-arrow" aria-hidden="true">→</span>
+            </button>
+            <button id="levels-button" class="menu-button" type="button">
+              <span class="button-icon" aria-hidden="true">◈</span>
+              <span>Choose a level</span>
+              <span id="selected-level-label" class="level-pill">I · BEGINNER</span>
+            </button>
+          </div>
+
+          <p class="menu-footnote">A quiet mind. A steady hand. A path of light.</p>
+        </div>
+        <div class="menu-corner corner-top-left" aria-hidden="true"></div>
+        <div class="menu-corner corner-top-right" aria-hidden="true"></div>
+        <div class="menu-corner corner-bottom-left" aria-hidden="true"></div>
+        <div class="menu-corner corner-bottom-right" aria-hidden="true"></div>
+      </section>
+
+      <section id="instructions-panel" class="dialog-backdrop" aria-labelledby="instructions-title" hidden>
+        <div class="menu-dialog">
+          <p class="dialog-eyebrow">THE WAY OF THE STROKE</p>
+          <h2 id="instructions-title">How to play</h2>
+          <p class="dialog-copy">Guide the glow from the source seal to the lantern by turning each piece of living ink.</p>
+          <ol class="instruction-list">
+            <li><span>01</span><div><strong>Find the path</strong><small>Follow the connected strokes from the left-hand source.</small></div></li>
+            <li><span>02</span><div><strong>Turn the tiles</strong><small>Click or tap an ink tile to rotate it clockwise.</small></div></li>
+            <li><span>03</span><div><strong>Light the lantern</strong><small>Connect every stroke along a continuous route to the right.</small></div></li>
+          </ol>
+          <button class="menu-button dialog-back" data-action="back" type="button"><span class="button-icon" aria-hidden="true">←</span><span>Back to menu</span></button>
+        </div>
+      </section>
+
+      <section id="levels-panel" class="dialog-backdrop" aria-labelledby="levels-title" hidden>
+        <div class="menu-dialog level-dialog">
+          <p class="dialog-eyebrow">CHOOSE YOUR PRACTICE</p>
+          <h2 id="levels-title">Select a level</h2>
+          <p class="dialog-copy">Every journey begins with a single stroke.</p>
+          <div class="level-options">
+            <button class="level-option is-selected" data-level="0" type="button" aria-pressed="true">
+              <span class="level-number">I</span><span class="level-name">Beginner</span><span class="level-detail">One turn away</span><span class="level-check">✓</span>
+            </button>
+            <button class="level-option" data-level="1" type="button" aria-pressed="false">
+              <span class="level-number">II</span><span class="level-name">Wandering</span><span class="level-detail">A few turns away</span><span class="level-check">✓</span>
+            </button>
+            <button class="level-option" data-level="2" type="button" aria-pressed="false">
+              <span class="level-number">III</span><span class="level-name">Master's hand</span><span class="level-detail">A deeper tangle</span><span class="level-check">✓</span>
+            </button>
+          </div>
+          <button class="menu-button dialog-back" data-action="back" type="button"><span class="button-icon" aria-hidden="true">←</span><span>Back to menu</span></button>
+        </div>
+      </section>
     </main>
     <script src="game.js"></script>
   </body>
