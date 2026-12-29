@@ -135,6 +135,11 @@
   let screenShake = 0;
   let frameGlow = { color: "cyan", strength: 0 };
   let gamePhase = GAME_PHASE.AIMING;
+  const HIGH_FRICTION_SPEED_FACTOR = 0.52;
+  const HIGH_FRICTION_JUMP_FACTOR = 0.84;
+  const HIGH_FRICTION_GEAR_FACTOR = 0.58;
+  const FRICTION_PILL = { x: 708, y: 141, w: 180, h: 26 };
+  let highFrictionMode = false;
   let freezeState = null;
   let freezeCount = 0;
   let safeCrossings = 0;
@@ -213,10 +218,13 @@
     }
 
     const moveInput = (rightPressed ? 1 : 0) - (leftPressed ? 1 : 0);
-    const targetVx = moveInput * PLAYER_SPEED * (player.crouching ? 0.55 : 1);
-    const accel = player.grounded ? 16 : 9;
+    const frictionSpeed = highFrictionMode ? HIGH_FRICTION_SPEED_FACTOR : 1;
+    const targetVx = moveInput * PLAYER_SPEED * (player.crouching ? 0.55 : 1) * frictionSpeed;
+    const accel = highFrictionMode
+      ? moveInput === 0 ? 32 : 12
+      : player.grounded ? 16 : 9;
     player.vx += (targetVx - player.vx) * Math.min(1, dt * accel);
-    if (Math.abs(player.vx) < 2 && moveInput === 0) {
+    if (Math.abs(player.vx) < (highFrictionMode ? 4 : 2) && moveInput === 0) {
       player.vx = 0;
     }
     if (moveInput !== 0) {
@@ -224,10 +232,10 @@
     }
 
     if (upPressed && player.grounded) {
-      player.vy = PLAYER_JUMP_VY;
+      player.vy = PLAYER_JUMP_VY * (highFrictionMode ? HIGH_FRICTION_JUMP_FACTOR : 1);
       player.grounded = false;
-      player.squash = 0.24;
-      spawnSparks(player.x, player.y + player.h, 0, -1, 4, COLORS.inkLight);
+      player.squash = highFrictionMode ? 0.16 : 0.24;
+      spawnSparks(player.x, player.y + player.h, 0, -1, 4, highFrictionMode ? "#f0a054" : COLORS.inkLight);
     }
 
     // 1) Horizontal motion + solid obstacle & arena-wall collision
@@ -392,8 +400,15 @@
       player.runPhase += dt * Math.abs(player.vx) * 0.085;
       player.stepDustTimer -= dt;
       if (player.stepDustTimer <= 0) {
-        player.stepDustTimer = 0.14;
-        spawnSparks(player.x - player.facing * 4, player.y + player.h, -player.facing, -0.35, 1, "rgba(216, 200, 164, 0.55)");
+        player.stepDustTimer = highFrictionMode ? 0.085 : 0.14;
+        spawnSparks(
+          player.x - player.facing * 4,
+          player.y + player.h,
+          -player.facing,
+          highFrictionMode ? -0.55 : -0.35,
+          highFrictionMode ? 2 : 1,
+          highFrictionMode ? "rgba(240, 160, 84, 0.85)" : "rgba(216, 200, 164, 0.55)",
+        );
       }
     } else if (player.grounded) {
       player.runPhase *= 0.85;
@@ -977,21 +992,22 @@
         gear.vx = 0;
         gear.vy = 0;
       } else if (!gearsPaused) {
+        const targetSpin = gear.baseSpeed * (highFrictionMode ? HIGH_FRICTION_GEAR_FACTOR : 1);
         if (gear.thawSpinup > 0) {
           gear.thawSpinup = Math.max(0, gear.thawSpinup - dt * 1.4);
-          gear.angularVelocity += (gear.baseSpeed - gear.angularVelocity) * Math.min(1, dt * 4.2);
+          gear.angularVelocity += (targetSpin - gear.angularVelocity) * Math.min(1, dt * 4.2);
         }
         gear.angle += gear.angularVelocity * dt;
-        const speedDiff = gear.baseSpeed - gear.angularVelocity;
-        if (Math.abs(gear.angularVelocity) > Math.abs(gear.baseSpeed)) {
-          gear.angularVelocity += speedDiff * Math.min(1, dt * 0.45);
+        const speedDiff = targetSpin - gear.angularVelocity;
+        if (highFrictionMode || Math.abs(gear.angularVelocity) > Math.abs(targetSpin)) {
+          gear.angularVelocity += speedDiff * Math.min(1, dt * (highFrictionMode ? 1.85 : 0.45));
         }
       }
 
       if (gear !== draggedGear && !gear.frozen && !gear.frozenByTrain) {
         gear.x += gear.vx * dt;
         gear.y += gear.vy * dt;
-        const damping = Math.pow(0.06, dt);
+        const damping = Math.pow(highFrictionMode ? 0.008 : 0.06, dt);
         gear.vx *= damping;
         gear.vy *= damping;
         if (Math.abs(gear.vx) < 2) {
@@ -1436,9 +1452,26 @@
     roundedRect(78, 42, 844, 636, 28, "rgba(24, 35, 44, 0.92)");
     context.restore();
 
+    if (highFrictionMode) {
+      context.save();
+      const resinGrad = context.createLinearGradient(0, 380, 0, 678);
+      resinGrad.addColorStop(0, "rgba(240, 155, 72, 0)");
+      resinGrad.addColorStop(1, "rgba(240, 155, 72, 0.11)");
+      context.fillStyle = resinGrad;
+      roundedRect(79, 43, 842, 634, 27, resinGrad);
+      context.strokeStyle = "rgba(240, 160, 84, 0.48)";
+      context.lineWidth = 2;
+      roundedRect(79, 43, 842, 634, 27, null, context.strokeStyle);
+      context.restore();
+    }
+
     if (frameGlow.strength > 0.02) {
       context.save();
-      const rgb = frameGlow.color === "cyan" ? "145, 229, 220" : "255, 126, 103";
+      const rgb = frameGlow.color === "cyan"
+        ? "145, 229, 220"
+        : frameGlow.color === "amber"
+          ? "240, 160, 84"
+          : "255, 126, 103";
       context.shadowColor = `rgba(${rgb}, ${frameGlow.strength * 0.65})`;
       context.shadowBlur = 24 * frameGlow.strength;
       context.strokeStyle = `rgba(${rgb}, ${0.22 + frameGlow.strength * 0.62})`;
@@ -1539,6 +1572,33 @@
       878,
       108,
     );
+    context.letterSpacing = "0px";
+    context.textAlign = "left";
+
+    // Interactive Room Friction State Indicator Pill
+    const fp = FRICTION_PILL;
+    const fpPulse = highFrictionMode ? 0.72 + Math.sin(time * 0.007) * 0.28 : 1;
+    roundedRect(
+      fp.x,
+      fp.y,
+      fp.w,
+      fp.h,
+      13,
+      highFrictionMode ? "rgba(128, 72, 28, 0.44)" : "rgba(24, 36, 44, 0.76)",
+      highFrictionMode ? `rgba(240, 160, 84, ${0.72 * fpPulse + 0.2})` : "rgba(216, 200, 164, 0.22)",
+    );
+    context.save();
+    context.globalAlpha = fpPulse;
+    context.fillStyle = highFrictionMode ? "#f0a054" : COLORS.cyan;
+    context.beginPath();
+    context.arc(fp.x + 15, fp.y + fp.h / 2, 4, 0, Math.PI * 2);
+    context.fill();
+    context.restore();
+    context.fillStyle = highFrictionMode ? "#ffd8aa" : COLORS.muted;
+    context.font = "700 9px 'Segoe UI', sans-serif";
+    context.textAlign = "center";
+    context.letterSpacing = "1.1px";
+    context.fillText(highFrictionMode ? "HIGH FRICTION · ON" : "FRICTION: NORMAL · F", fp.x + fp.w / 2 + 5, fp.y + 16.5);
     context.letterSpacing = "0px";
     context.textAlign = "left";
   }
@@ -2569,12 +2629,34 @@
       context.save();
       if (p.kind === "floor") {
         const floorGrad = context.createLinearGradient(0, p.y, 0, p.y + p.h);
-        floorGrad.addColorStop(0, "rgba(44, 58, 66, 0.94)");
-        floorGrad.addColorStop(1, "rgba(20, 29, 36, 0.96)");
+        if (highFrictionMode) {
+          floorGrad.addColorStop(0, "rgba(116, 72, 34, 0.96)");
+          floorGrad.addColorStop(1, "rgba(42, 28, 18, 0.98)");
+        } else {
+          floorGrad.addColorStop(0, "rgba(44, 58, 66, 0.94)");
+          floorGrad.addColorStop(1, "rgba(20, 29, 36, 0.96)");
+        }
         context.fillStyle = floorGrad;
         context.fillRect(p.x, p.y, p.w, p.h);
-        context.fillStyle = "rgba(211, 174, 112, 0.48)";
+        context.fillStyle = highFrictionMode ? "rgba(240, 160, 84, 0.85)" : "rgba(211, 174, 112, 0.48)";
         context.fillRect(p.x, p.y, p.w, 2);
+
+        // Diagonal traction hash marks clearly showing high-friction surface
+        if (highFrictionMode) {
+          context.save();
+          context.beginPath();
+          context.rect(p.x, p.y, p.w, p.h);
+          context.clip();
+          context.strokeStyle = "rgba(240, 168, 92, 0.34)";
+          context.lineWidth = 2;
+          for (let hx = p.x - 16; hx < p.x + p.w + 16; hx += 16) {
+            context.beginPath();
+            context.moveTo(hx, p.y + p.h);
+            context.lineTo(hx + 10, p.y + 2);
+            context.stroke();
+          }
+          context.restore();
+        }
       } else if (p.kind === "dock") {
         const safe = canSafelyCross().ok;
         roundedRect(
@@ -2583,8 +2665,8 @@
           p.w,
           p.h,
           4,
-          safe ? "rgba(56, 134, 132, 0.85)" : "rgba(44, 58, 66, 0.9)",
-          safe ? "#b8fff0" : "rgba(211, 174, 112, 0.62)",
+          safe ? "rgba(56, 134, 132, 0.85)" : highFrictionMode ? "rgba(96, 62, 32, 0.92)" : "rgba(44, 58, 66, 0.9)",
+          safe ? "#b8fff0" : highFrictionMode ? "rgba(240, 160, 84, 0.78)" : "rgba(211, 174, 112, 0.62)",
         );
       } else {
         roundedRect(
@@ -2593,11 +2675,26 @@
           p.w,
           p.h,
           4,
-          "rgba(36, 49, 57, 0.92)",
-          "rgba(211, 174, 112, 0.36)",
+          highFrictionMode ? "rgba(92, 58, 30, 0.92)" : "rgba(36, 49, 57, 0.92)",
+          highFrictionMode ? "rgba(240, 160, 84, 0.7)" : "rgba(211, 174, 112, 0.36)",
         );
-        context.fillStyle = "rgba(232, 210, 168, 0.38)";
+        context.fillStyle = highFrictionMode ? "rgba(240, 178, 106, 0.75)" : "rgba(232, 210, 168, 0.38)";
         context.fillRect(p.x + 3, p.y + 1, p.w - 6, 1.5);
+        if (highFrictionMode) {
+          context.save();
+          context.beginPath();
+          context.rect(p.x + 1, p.y + 1, p.w - 2, p.h - 2);
+          context.clip();
+          context.strokeStyle = "rgba(240, 160, 84, 0.32)";
+          context.lineWidth = 1.5;
+          for (let hx = p.x; hx < p.x + p.w + 10; hx += 12) {
+            context.beginPath();
+            context.moveTo(hx, p.y + p.h);
+            context.lineTo(hx + 6, p.y + 1);
+            context.stroke();
+          }
+          context.restore();
+        }
       }
 
       if (showFullBounds) {
@@ -2760,18 +2857,30 @@
     }
     context.restore();
 
+    // Floating amber drag indicator near the player when moving in high-friction mode
+    if (highFrictionMode && Math.abs(player.vx) > 12) {
+      context.save();
+      context.fillStyle = "rgba(240, 168, 92, 0.92)";
+      context.font = "700 8px 'Segoe UI', sans-serif";
+      context.textAlign = "center";
+      context.letterSpacing = "0.8px";
+      context.fillText("HIGH DRAG", player.x, player.y - 11);
+      context.letterSpacing = "0px";
+      context.restore();
+    }
+
     // Full telemetry AABB box when BOUNDS overlay is active
     if (showFullBounds) {
       context.save();
-      context.strokeStyle = isHurt ? COLORS.coral : "#b8fff0";
+      context.strokeStyle = isHurt ? COLORS.coral : highFrictionMode ? "#f0a054" : "#b8fff0";
       context.lineWidth = 1.2;
       context.setLineDash([3, 3]);
       context.strokeRect(player.x - player.w / 2, player.y, player.w, player.h);
       context.setLineDash([]);
-      context.fillStyle = "#d8ffff";
+      context.fillStyle = highFrictionMode ? "#ffd8aa" : "#d8ffff";
       context.font = "600 8px 'Segoe UI', sans-serif";
       context.textAlign = "center";
-      context.fillText("INK FIGURE", player.x, player.y - 9);
+      context.fillText(highFrictionMode ? "INK FIGURE · 0.52×" : "INK FIGURE", player.x, player.y - 21);
       context.restore();
     }
   }
@@ -3270,6 +3379,14 @@
     gameStatus.textContent = gearsPaused ? "Gears paused." : "Gears spinning.";
   }
 
+  function toggleHighFrictionMode() {
+    highFrictionMode = !highFrictionMode;
+    frameGlow = { color: highFrictionMode ? "amber" : "cyan", strength: 0.7 };
+    gameStatus.textContent = highFrictionMode
+      ? "High-friction room state enabled. Movement and gears slowed by surface drag."
+      : "Normal room friction restored.";
+  }
+
   function announceAim() {
     const degrees = Math.round((aimAngle * 180) / Math.PI);
     const angleLabel = `${degrees > 0 ? "+" : ""}${degrees}°`;
@@ -3470,6 +3587,14 @@
     const crossButton = point.x >= 508 && point.x <= 636 && point.y >= 610 && point.y <= 648;
     const flashButton = point.x >= 646 && point.x <= 776 && point.y >= 610 && point.y <= 648;
     const resetButton = point.x >= 786 && point.x <= 888 && point.y >= 610 && point.y <= 648;
+    const frictionButton = point.x >= FRICTION_PILL.x
+      && point.x <= FRICTION_PILL.x + FRICTION_PILL.w
+      && point.y >= FRICTION_PILL.y
+      && point.y <= FRICTION_PILL.y + FRICTION_PILL.h;
+    if (frictionButton) {
+      toggleHighFrictionMode();
+      return;
+    }
     if (boundsButton) {
       toggleBoundsOverlay();
       return;
@@ -3640,6 +3765,8 @@
       boostAllGears();
     } else if (lower === "b" && !event.repeat) {
       toggleBoundsOverlay();
+    } else if (lower === "f" && !event.repeat) {
+      toggleHighFrictionMode();
     } else if (lower === "p" && !event.repeat) {
       toggleGearsPaused();
     } else if (lower === "r" && !event.repeat) {
