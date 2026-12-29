@@ -141,9 +141,8 @@
   const ZERO_FRICTION_SPEED_FACTOR = 1.28;
   const ZERO_FRICTION_JUMP_FACTOR = 1.06;
   const ZERO_FRICTION_GEAR_FACTOR = 1.32;
-  const FRICTION_MODES = ["normal", "high", "zero"];
   const FRICTION_PILL = { x: 704, y: 141, w: 184, h: 26 };
-  let roomFriction = "normal";
+  let roomFriction = "high";
   let freezeState = null;
   let freezeCount = 0;
   let safeCrossings = 0;
@@ -1381,7 +1380,7 @@
     keysHeld.clear();
     resetGears();
     resetPlayer();
-    gameStatus.textContent = `Puzzle ready. Use WASD to move the ink figure, Q/E to aim, Space to flash, and C to cross when frozen.`;
+    gameStatus.textContent = `Puzzle ready. Use WASD to move, F (or click the friction pill) to toggle High/Zero friction, Q/E to aim, Space to flash, and C to cross when frozen.`;
   }
 
   function getTileCenter(row, column) {
@@ -1630,7 +1629,7 @@
     context.letterSpacing = "0px";
     context.textAlign = "left";
 
-    // Interactive Room Friction State Indicator Pill (Normal -> High -> Zero)
+    // Clickable room-friction indicator for the High <-> Zero toggle
     const fp = FRICTION_PILL;
     const isHigh = roomFriction === "high";
     const isZero = roomFriction === "zero";
@@ -1674,7 +1673,7 @@
     context.textAlign = "center";
     context.letterSpacing = "1.1px";
     context.fillText(
-      isHigh ? "HIGH FRICTION · F" : isZero ? "ZERO FRICTION · F" : "FRICTION: NORMAL · F",
+      isHigh ? "HIGH FRICTION · F" : "ZERO FRICTION · F",
       fp.x + fp.w / 2 + 5,
       fp.y + 16.5,
     );
@@ -3556,18 +3555,14 @@
     gameStatus.textContent = gearsPaused ? "Gears paused." : "Gears spinning.";
   }
 
-  function cycleFrictionMode() {
-    const nextIdx = (FRICTION_MODES.indexOf(roomFriction) + 1) % FRICTION_MODES.length;
-    roomFriction = FRICTION_MODES[nextIdx];
+  function toggleFrictionMode() {
+    roomFriction = roomFriction === "high" ? "zero" : "high";
     if (roomFriction === "high") {
       frameGlow = { color: "amber", strength: 0.7 };
       gameStatus.textContent = "High-friction room state enabled. Movement and gears slowed by surface drag.";
-    } else if (roomFriction === "zero") {
+    } else {
       frameGlow = { color: "ice", strength: 0.78 };
       gameStatus.textContent = "Zero-friction room state enabled. Surface is slick—movement slides smoothly.";
-    } else {
-      frameGlow = { color: "cyan", strength: 0.55 };
-      gameStatus.textContent = "Normal room friction restored.";
     }
   }
 
@@ -3776,7 +3771,7 @@
       && point.y >= FRICTION_PILL.y
       && point.y <= FRICTION_PILL.y + FRICTION_PILL.h;
     if (frictionButton) {
-      cycleFrictionMode();
+      toggleFrictionMode();
       return;
     }
     if (boundsButton) {
@@ -3950,7 +3945,7 @@
     } else if (lower === "b" && !event.repeat) {
       toggleBoundsOverlay();
     } else if (lower === "f" && !event.repeat) {
-      cycleFrictionMode();
+      toggleFrictionMode();
     } else if (lower === "p" && !event.repeat) {
       toggleGearsPaused();
     } else if (lower === "r" && !event.repeat) {
