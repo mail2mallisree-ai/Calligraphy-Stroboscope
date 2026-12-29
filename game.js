@@ -12,7 +12,7 @@
   const menuReturn = document.querySelector("#menu-return");
   const levels = [
     { name: "Tutorial", minTurns: 1, maxTurns: 1, strokeWindowDeg: 70, perfectDeg: 25, freezeMs: 15000, gearSpeedFactor: 0.22 },
-    { name: "Wandering", minTurns: 1, maxTurns: 2, strokeWindowDeg: 24, perfectDeg: 9, freezeMs: 6000 },
+    { name: "Split Circuit", minTurns: 1, maxTurns: 2, strokeWindowDeg: 24, perfectDeg: 9, freezeMs: 6000 },
     { name: "Master's hand", minTurns: 1, maxTurns: 3, strokeWindowDeg: 18, perfectDeg: 7, freezeMs: 4500 },
   ];
   const TUTORIAL_PHASE = {
@@ -42,6 +42,12 @@
     { id: "right_dock", x: 862, y: 444, w: 44, h: 10, kind: "dock" },
     { id: "top_catwalk", x: 279, y: 206, w: 432, h: 8, kind: "catwalk" },
   ];
+  const SPLIT_LANE_PLATFORMS = [
+    { id: "upper_lane", x: 706, y: 264, w: 200, h: 10, kind: "catwalk" },
+    { id: "upper_branch", x: 642, y: 338, w: 92, h: 8, kind: "shelf" },
+    { id: "middle_branch", x: 682, y: 386, w: 98, h: 8, kind: "shelf" },
+    { id: "lower_lane_bridge", x: 752, y: 444, w: 110, h: 10, kind: "dock" },
+  ];
   const INK_SPILLS = [
     { id: "left_spill", x: 362, y: 542, radiusX: 31, radiusY: 7, cycleMs: 7600, activeMs: 4300, phaseMs: 0 },
     { id: "center_spill", x: 615, y: 542, radiusX: 34, radiusY: 8, cycleMs: 8100, activeMs: 4600, phaseMs: 2700 },
@@ -52,6 +58,12 @@
     { id: "inkstone", label: "INKSTONE", x: 492, y: 522, w: 34, h: 24 },
     { id: "brush_pot", label: "BRUSH POT", x: 816, y: 524, w: 24, h: 22 },
   ];
+
+  function getStudioPlatforms() {
+    return selectedLevel === 1
+      ? [...STUDIO_PLATFORMS, ...SPLIT_LANE_PLATFORMS]
+      : STUDIO_PLATFORMS;
+  }
   const WIDTH = 1000;
   const HEIGHT = 720;
   const GRID_SIZE = 5;
@@ -62,6 +74,7 @@
   const FLASH_DURATION = 320;
   const RIG_ORIGIN = { x: 190, y: 430 };
   const TARGET_GEAR = { x: 820, y: 430 };
+  const UPPER_TARGET_GEAR = { x: 820, y: 250 };
   const GEAR_MODULE = 5.2;
   const GEAR_ARENA = { left: 94, right: 906, top: 172, bottom: 562 };
   const GRID_OBSTACLE = {
@@ -161,6 +174,7 @@
   let freezeState = null;
   let freezeCount = 0;
   let safeCrossings = 0;
+  let crossedTargetIds = new Set();
   const keysHeld = new Set();
   let player = null;
 
@@ -294,7 +308,7 @@
     if (downPressed && player.grounded) {
       // Allow dropping cleanly through elevated shelves/docks (never through the main floor)
       const footY = player.y + player.h;
-      const onThinPlatform = STUDIO_PLATFORMS.some(
+      const onThinPlatform = getStudioPlatforms().some(
         (p) =>
           p.kind !== "floor"
           && player.x + player.w / 2 > p.x
@@ -409,7 +423,7 @@
 
     // Studio platforms (floor is always solid; shelves/docks/catwalk are one-way top landings)
     const allowDrop = time < player.dropThroughUntil;
-    STUDIO_PLATFORMS.forEach((plat) => {
+    getStudioPlatforms().forEach((plat) => {
       if (player.x + halfW <= plat.x + 1 || player.x - halfW >= plat.x + plat.w - 1) {
         return;
       }
@@ -584,9 +598,14 @@
     };
   }
 
-  function canSafelyCross() {
-    const target = getTargetGear();
-    if (!target || !freezeState || !freezeState.active || !target.frozen) {
+  function canSafelyCross(target = getCurrentTargetGear()) {
+    if (
+      !target
+      || !freezeState
+      || !freezeState.active
+      || freezeState.gearId !== target.id
+      || !target.frozen
+    ) {
       return { ok: false, reason: "Freeze gear at safe gap first" };
     }
     if (freezeState.lockProgress < 0.96) {
@@ -602,13 +621,17 @@
     return { ok: true, reason: "Safe boarding gap locked open" };
   }
 
-  function attemptCrossing() {
+  function attemptCrossing(target = getCurrentTargetGear()) {
     const now = performance.now();
-    const target = getTargetGear();
     if (!target) {
       return;
     }
-    const check = canSafelyCross();
+    if (crossedTargetIds.has(target.id)) {
+      gameStatus.textContent = `${target.label} lane already crossed.`;
+      return;
+    }
+    crossingState.targetId = target.id;
+    const check = canSafelyCross(target);
     const docks = getBoardingEndpoints(target);
     const origin = crossingState.side === "left" ? docks.left : docks.right;
     const destination = crossingState.side === "left" ? docks.right : docks.left;
@@ -642,7 +665,7 @@
     }
 
     // Keep the gear safely frozen until the crossing finishes
-    if (freezeState && freezeState.lockUntil < now + 950) {
+    if (freezeState && freezeState.gearId === target.id && freezeState.lockUntil < now + 950) {
       freezeState.lockUntil = now + 950;
     }
     crossingState.active = true;
@@ -2854,7 +2877,7 @@
     const isHigh = roomFriction === "high";
     const isZero = roomFriction === "zero";
     // Ink-wash shelves, floor, boarding docks & top catwalk
-    STUDIO_PLATFORMS.forEach((p) => {
+    getStudioPlatforms().forEach((p) => {
       context.save();
       if (p.kind === "floor") {
         const floorGrad = context.createLinearGradient(0, p.y, 0, p.y + p.h);
