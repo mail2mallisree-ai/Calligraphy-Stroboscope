@@ -254,6 +254,173 @@
     context.textAlign = "left";
   }
 
+  function drawAimGuide() {
+    const muzzle = {
+      x: RIG_ORIGIN.x + Math.cos(aimAngle) * 78,
+      y: RIG_ORIGIN.y + Math.sin(aimAngle) * 78,
+    };
+    const endpoint = {
+      x: muzzle.x + Math.cos(aimAngle) * 720,
+      y: muzzle.y + Math.sin(aimAngle) * 720,
+    };
+
+    context.save();
+    context.beginPath();
+    context.rect(78, 42, 844, 636);
+    context.clip();
+    const guide = context.createLinearGradient(muzzle.x, muzzle.y, endpoint.x, endpoint.y);
+    guide.addColorStop(0, "rgba(240, 191, 104, 0.3)");
+    guide.addColorStop(1, "rgba(240, 191, 104, 0.02)");
+    context.strokeStyle = guide;
+    context.lineWidth = 2;
+    context.setLineDash([5, 9]);
+    context.beginPath();
+    context.moveTo(muzzle.x, muzzle.y);
+    context.lineTo(endpoint.x, endpoint.y);
+    context.stroke();
+    context.restore();
+  }
+
+  function drawStroboscopeRig(time) {
+    const { x, y } = RIG_ORIGIN;
+    context.save();
+    context.lineCap = "round";
+    context.lineJoin = "round";
+
+    context.strokeStyle = "rgba(211, 174, 112, 0.48)";
+    context.lineWidth = 5;
+    context.beginPath();
+    context.moveTo(x, y + 22);
+    context.lineTo(x, y + 87);
+    context.moveTo(x, y + 61);
+    context.lineTo(x - 25, y + 95);
+    context.moveTo(x, y + 61);
+    context.lineTo(x + 25, y + 95);
+    context.moveTo(x - 33, y + 97);
+    context.lineTo(x + 33, y + 97);
+    context.stroke();
+
+    context.fillStyle = "#26343a";
+    context.strokeStyle = "rgba(226, 190, 126, 0.66)";
+    context.lineWidth = 2;
+    context.beginPath();
+    context.arc(x, y, 31, 0, Math.PI * 2);
+    context.fill();
+    context.stroke();
+
+    context.save();
+    context.translate(x, y);
+    context.rotate(time * (time < flashUntil ? 0.012 : 0.0007));
+    context.strokeStyle = "rgba(232, 198, 139, 0.58)";
+    context.lineWidth = 2;
+    for (let blade = 0; blade < 8; blade += 1) {
+      const angle = (blade * Math.PI) / 4;
+      context.beginPath();
+      context.moveTo(Math.cos(angle) * 13, Math.sin(angle) * 13);
+      context.lineTo(Math.cos(angle) * 27, Math.sin(angle) * 27);
+      context.stroke();
+    }
+    context.beginPath();
+    context.arc(0, 0, 19, 0, Math.PI * 2);
+    context.stroke();
+    context.restore();
+
+    context.save();
+    context.translate(x, y);
+    context.rotate(aimAngle);
+    context.fillStyle = "#334149";
+    context.strokeStyle = "rgba(216, 200, 164, 0.8)";
+    context.lineWidth = 2;
+    context.beginPath();
+    context.roundRect(0, -13, 69, 26, 7);
+    context.fill();
+    context.stroke();
+    context.fillStyle = "#52636a";
+    context.fillRect(17, -8, 34, 16);
+    context.fillStyle = "#bb9b64";
+    context.fillRect(56, -10, 11, 20);
+    context.shadowColor = COLORS.cyan;
+    context.shadowBlur = 12;
+    context.fillStyle = "#d8f6e8";
+    context.beginPath();
+    context.arc(70, 0, 8, 0, Math.PI * 2);
+    context.fill();
+    context.restore();
+
+    context.fillStyle = COLORS.gold;
+    context.font = "600 9px 'Segoe UI', sans-serif";
+    context.textAlign = "center";
+    context.letterSpacing = "1px";
+    context.fillText("FLASH EMITTER", x, y - 67);
+    context.letterSpacing = "0px";
+    context.fillStyle = COLORS.muted;
+    context.font = "10px 'Segoe UI', sans-serif";
+    const degrees = Math.round((aimAngle * 180) / Math.PI);
+    context.fillText(`AIM ${degrees > 0 ? "+" : ""}${degrees}°`, x, y + 119);
+    context.restore();
+  }
+
+  function drawTargetGear(time) {
+    const lit = time < gearLitUntil;
+    const rotation = lit ? time * 0.002 : 0;
+    const { x, y } = TARGET_GEAR;
+
+    context.save();
+    context.shadowColor = lit ? "rgba(145, 229, 220, 0.85)" : "rgba(240, 191, 104, 0.16)";
+    context.shadowBlur = lit ? 24 : 8;
+    context.fillStyle = lit ? "#427b75" : "#26343a";
+    context.strokeStyle = lit ? COLORS.cyan : "rgba(216, 200, 164, 0.7)";
+    context.lineWidth = 2;
+    context.beginPath();
+    for (let tooth = 0; tooth < 12; tooth += 1) {
+      const base = rotation + (tooth * Math.PI * 2) / 12;
+      const points = [
+        [0, 25],
+        [0.2, 25],
+        [0.25, 34],
+        [0.7, 34],
+        [0.75, 25],
+        [1, 25],
+      ];
+      points.forEach(([fraction, radius], index) => {
+        const angle = base + (fraction * Math.PI * 2) / 12;
+        const px = x + Math.cos(angle) * radius;
+        const py = y + Math.sin(angle) * radius;
+        if (tooth === 0 && index === 0) {
+          context.moveTo(px, py);
+        } else {
+          context.lineTo(px, py);
+        }
+      });
+    }
+    context.closePath();
+    context.fill();
+    context.stroke();
+
+    context.strokeStyle = lit ? "rgba(220, 255, 242, 0.85)" : "rgba(216, 200, 164, 0.58)";
+    context.lineWidth = 2;
+    for (let spoke = 0; spoke < 6; spoke += 1) {
+      const angle = rotation + (spoke * Math.PI) / 3;
+      context.beginPath();
+      context.moveTo(x + Math.cos(angle) * 9, y + Math.sin(angle) * 9);
+      context.lineTo(x + Math.cos(angle) * 22, y + Math.sin(angle) * 22);
+      context.stroke();
+    }
+    context.beginPath();
+    context.arc(x, y, 9, 0, Math.PI * 2);
+    context.fillStyle = lit ? "#baf4e5" : "#bba36e";
+    context.fill();
+    context.stroke();
+
+    context.fillStyle = lit ? COLORS.cyan : COLORS.muted;
+    context.font = "600 9px 'Segoe UI', sans-serif";
+    context.textAlign = "center";
+    context.letterSpacing = "1px";
+    context.fillText(lit ? "GEAR LIT" : "TARGET GEAR", x, y - 48);
+    context.letterSpacing = "0px";
+    context.restore();
+  }
+
   function drawTile(row, column) {
     const x = GRID_X + column * (TILE_SIZE + TILE_GAP);
     const y = GRID_Y + row * (TILE_SIZE + TILE_GAP);
