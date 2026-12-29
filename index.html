@@ -9,7 +9,7 @@
   </head>
   <body>
     <main class="game-shell" aria-label="Calligraphy Stroboscope">
-      <canvas id="game" class="game-canvas" aria-label="Use arrow keys to select shutter discs, Enter to rotate, and Space to trigger a stroboscope flash. Click a disc to rotate it.">
+      <canvas id="game" class="game-canvas" aria-label="Interactive Calligraphy Stroboscope canvas. Use arrow keys to select shutter discs, Enter to rotate, A/D to aim the emitter, Space to flash, click or drag gears to spin and test collision boundaries, G to boost gears, B to toggle boundary telemetry, and P to pause gear spin.">
         Your browser does not support HTML canvas.
       </canvas>
       <p id="game-status" class="visually-hidden" aria-live="polite"></p>
@@ -64,8 +64,9 @@
             <li><span>01</span><div><strong>Find the path</strong><small>Follow the connected strokes from the left-hand source.</small></div></li>
             <li><span>02</span><div><strong>Select a shutter</strong><small>Use the arrow keys to move between ink discs.</small></div></li>
             <li><span>03</span><div><strong>Aim the emitter</strong><small>Press A/D, click near the target gear, or drag the rig to aim.</small></div></li>
-            <li><span>04</span><div><strong>Flash the target</strong><small>Press Space or click Flash. A well-aimed beam lights the gear.</small></div></li>
-            <li><span>05</span><div><strong>Light the lantern</strong><small>Connect every stroke along a continuous route to the right.</small></div></li>
+            <li><span>04</span><div><strong>Flash the target</strong><small>Press Space or click Flash. A well-aimed beam lights the gear with a strobe freeze effect.</small></div></li>
+            <li><span>05</span><div><strong>Spin &amp; collide gears</strong><small>Click a gear to boost it, scroll to tune speed, or drag gears to test meshing and collision boundaries. Press G to boost, B for telemetry, or P to pause.</small></div></li>
+            <li><span>06</span><div><strong>Light the lantern</strong><small>Connect every stroke along a continuous route to the right.</small></div></li>
           </ol>
           <button class="menu-button dialog-back" data-action="back" type="button"><span class="button-icon" aria-hidden="true">←</span><span>Back to menu</span></button>
         </div>
