@@ -589,6 +589,7 @@
     trail: [],
     blockedFlash: 0,
     blockedReason: "",
+    targetId: "",
   };
 
   function getBoardingEndpoints(target) {
@@ -779,13 +780,35 @@
     return ((((angle + Math.PI) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) - Math.PI;
   }
 
-  function getTargetGear() {
-    return gears.find((g) => g.role === "target") || null;
+  function getTargetGears() {
+    return gears.filter((gear) => gear.role === "target");
   }
 
-  function getStrobeAlignmentState() {
+  function getTargetGear() {
+    return getTargetGears()[0] || null;
+  }
+
+  function getRequiredTargetGear() {
+    const targets = getTargetGears();
+    return selectedLevel === 1
+      ? targets.find((target) => !crossedTargetIds.has(target.id)) || null
+      : targets[0] || null;
+  }
+
+  function getCurrentTargetGear() {
+    if (freezeState && freezeState.active) {
+      const frozenTarget = gears.find((gear) => gear.id === freezeState.gearId);
+      if (frozenTarget) {
+        return frozenTarget;
+      }
+    }
+    return getRequiredTargetGear();
+  }
+
+  function getStrobeAlignmentState(targetOverride = null) {
     const hit = castBeamHit();
-    const target = getTargetGear();
+    const target = targetOverride
+      || (hit.gear && hit.gear.role === "target" ? hit.gear : getCurrentTargetGear() || getTargetGear());
     if (!target) {
       return {
         hit,
@@ -813,7 +836,7 @@
     const speedGraceDeg = (Math.abs(target.angularVelocity) * 0.016 * 180) / Math.PI;
     const windowDeg = levels[selectedLevel].strokeWindowDeg + speedGraceDeg;
     const perfectDeg = levels[selectedLevel].perfectDeg + speedGraceDeg * 0.5;
-    const aimedAtTarget = Boolean(hit.gear && hit.gear.role === "target");
+    const aimedAtTarget = Boolean(hit.gear && hit.gear.id === target.id && hit.gear.role === "target");
     const inWindow = absDeg <= windowDeg;
     const isPerfect = absDeg <= perfectDeg;
 
@@ -907,6 +930,7 @@
     freezeState = null;
     freezeCount = 0;
     safeCrossings = 0;
+    crossedTargetIds = new Set();
     crossingState = {
       active: false,
       progress: 0,
@@ -919,11 +943,12 @@
       trail: [],
       blockedFlash: 0,
       blockedReason: "",
+      targetId: "",
     };
 
     const target = makeGear({
       id: "target",
-      label: "TARGET GEAR",
+      label: selectedLevel === 1 ? "TARGET A · LOWER" : "TARGET GEAR",
       x: TARGET_GEAR.x,
       y: TARGET_GEAR.y,
       teeth: 12,
@@ -1028,6 +1053,20 @@
     });
 
     gears = [target, relay, drive, pinion, spur, flywheel, escapement];
+    if (selectedLevel === 1) {
+      gears.push(makeGear({
+        id: "target-upper",
+        label: "TARGET B · UPPER",
+        x: UPPER_TARGET_GEAR.x,
+        y: UPPER_TARGET_GEAR.y,
+        teeth: 12,
+        spokes: 6,
+        angularVelocity: -4.4,
+        angle: Math.PI + 0.6,
+        role: "target",
+        accent: "gold",
+      }));
+    }
     const gearSpeedFactor = levels[selectedLevel].gearSpeedFactor || 1;
     gears.forEach((gear) => {
       gear.angularVelocity *= gearSpeedFactor;
