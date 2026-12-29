@@ -2834,28 +2834,29 @@
       context.restore();
     });
 
-    // Draw Boarding Launch Docks, Gate Status & Player Crossing Marker
-    const target = getTargetGear();
-    if (target) {
+    // Draw boarding pads for every target, then the active crossing marker.
+    const targets = getTargetGears();
+    targets.forEach((target) => {
       const docks = getBoardingEndpoints(target);
-      const safeNow = canSafelyCross().ok;
-      const blocked = crossingState.blockedFlash > 0.05;
-
-      // Launch & landing dock pads
+      const safeNow = canSafelyCross(target).ok;
+      const blocked = crossingState.targetId === target.id && crossingState.blockedFlash > 0.05;
+      const crossed = crossedTargetIds.has(target.id);
       [docks.left, docks.right].forEach((dock, idx) => {
         const isCurrent = (idx === 0 && crossingState.side === "left")
           || (idx === 1 && crossingState.side === "right");
         context.save();
         context.beginPath();
         context.arc(dock.x, dock.y, 11, 0, Math.PI * 2);
-        context.fillStyle = safeNow
+        context.fillStyle = crossed
           ? "rgba(42, 116, 116, 0.75)"
-          : blocked && isCurrent
-            ? "rgba(130, 48, 42, 0.78)"
-            : "rgba(24, 35, 44, 0.85)";
+          : safeNow
+            ? "rgba(42, 116, 116, 0.75)"
+            : blocked && isCurrent
+              ? "rgba(130, 48, 42, 0.78)"
+              : "rgba(24, 35, 44, 0.85)";
         context.fill();
         context.lineWidth = isCurrent ? 2 : 1.4;
-        context.strokeStyle = safeNow
+        context.strokeStyle = crossed || safeNow
           ? "#c9ffff"
           : blocked && isCurrent
             ? COLORS.coral
@@ -2865,8 +2866,15 @@
         context.stroke();
         context.restore();
       });
+    });
 
-      // Crossing trail when dashing through the safe boarding gap
+    const target = gears.find((gear) => gear.id === crossingState.targetId)
+      || getCurrentTargetGear()
+      || getTargetGear();
+    if (target) {
+      const docks = getBoardingEndpoints(target);
+      const safeNow = canSafelyCross(target).ok;
+      const blocked = crossingState.targetId === target.id && crossingState.blockedFlash > 0.05;
       crossingState.trail.forEach((pt) => {
         const alpha = pt.life / 0.34;
         context.save();
@@ -2878,7 +2886,6 @@
         context.restore();
       });
 
-      // Player ink-runner / crossing orb
       let markerX = crossingState.side === "left" ? docks.left.x : docks.right.x;
       let markerY = crossingState.side === "left" ? docks.left.y : docks.right.y;
       if (crossingState.active) {
@@ -2903,7 +2910,6 @@
       context.stroke();
       context.restore();
 
-      // Blocked coral X sign on the edge if player tries to cross while spinning
       if (blocked) {
         const gx = target.x + (crossingState.side === "left" ? -target.outerRadius - 4 : target.outerRadius + 4);
         context.save();
