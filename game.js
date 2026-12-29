@@ -1573,7 +1573,9 @@
     resetPlayer();
     gameStatus.textContent = selectedLevel === 0
       ? "Level I tutorial: use Q/E or drag the emitter to aim at the Target Gear."
-      : `Puzzle ready. Use WASD to move and avoid active ink spills, F (or click the friction pill) to toggle High/Zero friction, Q/E to aim, Space to flash, and C to cross when frozen.`;
+      : selectedLevel === 1
+        ? "Split Circuit: freeze and cross both target gears. Use F to switch friction and time your route around the ink spills."
+        : "Puzzle ready. Use WASD to move and avoid active ink spills, F (or click the friction pill) to toggle High/Zero friction, Q/E to aim, Space to flash, and C to cross when frozen.";
   }
 
   function getTileCenter(row, column) {
@@ -3658,7 +3660,15 @@
     );
     context.fillStyle = crossReady ? "#e6ffff" : "#cfa29a";
     context.font = "600 9.5px 'Segoe UI', sans-serif";
-    context.fillText(crossReady ? `CROSS · C  (×${safeCrossings})` : "LOCKED · C", 572, 634);
+    context.fillText(
+      selectedLevel === 1
+        ? `CROSS · C  (${crossedTargetIds.size}/2)`
+        : crossReady
+          ? `CROSS · C  (×${safeCrossings})`
+          : "LOCKED · C",
+      572,
+      634,
+    );
 
     const isFrozen = gamePhase === GAME_PHASE.FROZEN && freezeState && freezeState.active;
     const flashing = performance.now() < flashUntil;
@@ -4058,12 +4068,15 @@
     }
     tile.exits = tile.exits.map((direction) => rotate(direction, 1));
     moves += 1;
-    won = hasWon();
+    const routeConnected = hasWon();
+    won = routeConnected && haveAllTargetGapsBeenCrossed();
     if (won) {
       gamePhase = GAME_PHASE.SOLVED;
     }
     gameStatus.textContent = won
       ? `Shutter aligned. Lantern lit in ${moves} turns.`
+      : routeConnected && selectedLevel === 1
+        ? "Ink route connected. Freeze and cross both Target Gears to complete Split Circuit."
       : `Shutter row ${selectedCell.row + 1}, column ${selectedCell.column + 1} turned. ${moves} turns.`;
   }
 
@@ -4128,15 +4141,14 @@
     }
 
     // Direct click on either boarding dock pad triggers crossing attempt
-    const target = getTargetGear();
-    if (target) {
+    const dockTarget = getTargetGears().find((target) => {
       const docks = getBoardingEndpoints(target);
-      const nearLeftDock = Math.hypot(point.x - docks.left.x, point.y - docks.left.y) <= 18;
-      const nearRightDock = Math.hypot(point.x - docks.right.x, point.y - docks.right.y) <= 18;
-      if (nearLeftDock || nearRightDock) {
-        attemptCrossing();
-        return;
-      }
+      return Math.hypot(point.x - docks.left.x, point.y - docks.left.y) <= 18
+        || Math.hypot(point.x - docks.right.x, point.y - docks.right.y) <= 18;
+    });
+    if (dockTarget) {
+      attemptCrossing(dockTarget);
+      return;
     }
 
     const gear = findGearAt(point, 6);
