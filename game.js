@@ -3,6 +3,7 @@
 
   const canvas = document.querySelector("#game");
   const context = canvas.getContext("2d");
+  const gameStatus = document.querySelector("#game-status");
   const gameShell = document.querySelector(".game-shell");
   const mainMenu = document.querySelector("#main-menu");
   const instructionsPanel = document.querySelector("#instructions-panel");
@@ -87,6 +88,7 @@
     won = false;
     selectedCell = { row: 2, column: 0 };
     flashUntil = 0;
+    gameStatus.textContent = `Puzzle ready. Shutter row ${selectedCell.row + 1}, column ${selectedCell.column + 1} selected.`;
   }
 
   function getTileCenter(row, column) {
@@ -455,6 +457,7 @@
     mainMenu.classList.add("is-leaving");
     gameShell.classList.add("is-playing");
     gameActive = true;
+    canvas.focus();
     window.requestAnimationFrame(draw);
   }
 
@@ -526,6 +529,7 @@
 
   function triggerFlash() {
     flashUntil = performance.now() + FLASH_DURATION;
+    gameStatus.textContent = "Stroboscope flash activated.";
   }
 
   function rotateSelectedTile() {
@@ -536,6 +540,9 @@
     tile.exits = tile.exits.map((direction) => rotate(direction, 1));
     moves += 1;
     won = hasWon();
+    gameStatus.textContent = won
+      ? `Shutter aligned. Lantern lit in ${moves} turns.`
+      : `Shutter row ${selectedCell.row + 1}, column ${selectedCell.column + 1} turned. ${moves} turns.`;
   }
 
   function moveSelection(direction) {
@@ -548,6 +555,7 @@
       }
       if (tiles[row][column]) {
         selectedCell = { row, column };
+        gameStatus.textContent = `Shutter row ${row + 1}, column ${column + 1} selected.`;
         return;
       }
     }
