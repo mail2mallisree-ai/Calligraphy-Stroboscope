@@ -660,7 +660,9 @@ h1 em {
 
 @media (max-height: 650px) and (min-width: 601px) {
   .menu-content {
-    transform: scale(0.84);
+    padding: 0;
+    transform: scale(0.78);
+    animation: none;
   }
 }
 
