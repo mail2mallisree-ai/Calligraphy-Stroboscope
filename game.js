@@ -225,6 +225,19 @@
   }
 
   function resolveInkSpillCollisions(previousX, halfW, time) {
+    if (selectedLevel === 1) {
+      context.save();
+      context.font = "700 8px 'Segoe UI', sans-serif";
+      context.textAlign = "center";
+      context.letterSpacing = "1px";
+      context.fillStyle = "rgba(162, 236, 255, 0.78)";
+      context.fillText("UPPER LANE · TARGET B", 806, 303);
+      context.fillStyle = "rgba(240, 191, 104, 0.78)";
+      context.fillText("LOWER LANE · TARGET A", 806, 485);
+      context.letterSpacing = "0px";
+      context.restore();
+    }
+
     INK_SPILLS.forEach((spill) => {
       if (!getInkSpillState(spill, time).active) {
         return;
@@ -1890,7 +1903,7 @@
         instruction = "Wait for GAP OPEN, then press C or click CROSS to cross this lane.";
       } else {
         label = `SPLIT CIRCUIT · SAFE GAPS ${crossedCount} / 2`;
-        instruction = `Aim at ${target.label}, freeze its safe gap, then cross it. F toggles friction.`;
+        instruction = `Aim at ${target.label}, freeze/cross both gaps. F toggles friction; avoid active spills.`;
       }
 
       roundedRect(244, 166, 512, 36, 10, "rgba(12, 21, 28, 0.9)", "rgba(145, 229, 220, 0.52)");
