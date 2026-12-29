@@ -35,6 +35,11 @@
     { id: "right_dock", x: 862, y: 444, w: 44, h: 10, kind: "dock" },
     { id: "top_catwalk", x: 279, y: 206, w: 432, h: 8, kind: "catwalk" },
   ];
+  const INK_SPILLS = [
+    { id: "left_spill", x: 362, y: 542, radiusX: 31, radiusY: 7, cycleMs: 7600, activeMs: 4300, phaseMs: 0 },
+    { id: "center_spill", x: 615, y: 542, radiusX: 34, radiusY: 8, cycleMs: 8100, activeMs: 4600, phaseMs: 2700 },
+    { id: "right_spill", x: 742, y: 542, radiusX: 29, radiusY: 7, cycleMs: 7200, activeMs: 4000, phaseMs: 4700 },
+  ];
   const STUDIO_OBSTACLES = [
     { id: "scroll_stand", label: "SCROLL STAND", x: 244, y: 522, w: 22, h: 24 },
     { id: "inkstone", label: "INKSTONE", x: 492, y: 522, w: 34, h: 24 },
@@ -117,6 +122,7 @@
   let meshContacts = [];
   let wallFlashes = { left: 0, right: 0, top: 0, bottom: 0, grid: 0, emitter: 0 };
   let lastFrameTime = 0;
+  let inkSpillEpoch = 0;
   let showFullBounds = false;
   let gearsPaused = false;
   let hoveredGear = null;
@@ -169,6 +175,44 @@
       scarf: Array.from({ length: 5 }, (_, i) => ({ x: 126 - i * 4, y: 546 - PLAYER_H + 10 })),
       lastDeflectLabel: "",
     };
+  }
+
+  function isInkSpillActive(spill, time) {
+    const elapsed = (time - inkSpillEpoch + spill.phaseMs) % spill.cycleMs;
+    return elapsed >= 0 && elapsed < spill.activeMs;
+  }
+
+  function resolveInkSpillCollisions(previousX, halfW, time) {
+    INK_SPILLS.forEach((spill) => {
+      if (!isInkSpillActive(spill, time)) {
+        return;
+      }
+      const left = spill.x - spill.radiusX;
+      const right = spill.x + spill.radiusX;
+      const top = spill.y - spill.radiusY;
+      const bottom = spill.y + spill.radiusY;
+      if (
+        player.y + player.h <= top
+        || player.y >= bottom
+        || player.x + halfW <= left
+        || player.x - halfW >= right
+      ) {
+        return;
+      }
+
+      const leftStop = left - halfW;
+      const rightStop = right + halfW;
+      if (previousX + halfW <= left) {
+        player.x = leftStop;
+      } else if (previousX - halfW >= right) {
+        player.x = rightStop;
+      } else {
+        player.x = Math.abs(player.x - leftStop) <= Math.abs(player.x - rightStop)
+          ? leftStop
+          : rightStop;
+      }
+      player.vx = 0;
+    });
   }
 
   function updatePlayer(dt, time) {
@@ -288,6 +332,7 @@
         player.vx = 0;
       }
     });
+    resolveInkSpillCollisions(prevX, halfW, time);
 
     // 2) Vertical motion (gravity) + platform & obstacle top landing
     const prevBottom = player.y + player.h;
@@ -337,6 +382,7 @@
         player.grounded = true;
       }
     });
+    resolveInkSpillCollisions(prevX, halfW, time);
 
     // Keep player safely inside arena bottom floor
     if (player.y + player.h > GEAR_ARENA.bottom) {
@@ -1377,10 +1423,11 @@
     aimAngle = 0;
     rigDragging = false;
     lastFrameTime = 0;
+    inkSpillEpoch = performance.now();
     keysHeld.clear();
     resetGears();
     resetPlayer();
-    gameStatus.textContent = `Puzzle ready. Use WASD to move, F (or click the friction pill) to toggle High/Zero friction, Q/E to aim, Space to flash, and C to cross when frozen.`;
+    gameStatus.textContent = `Puzzle ready. Use WASD to move and avoid active ink spills, F (or click the friction pill) to toggle High/Zero friction, Q/E to aim, Space to flash, and C to cross when frozen.`;
   }
 
   function getTileCenter(row, column) {
@@ -2839,6 +2886,56 @@
         context.lineWidth = 1;
         context.setLineDash([4, 3]);
         context.strokeRect(p.x, p.y, p.w, p.h);
+      }
+      context.restore();
+    });
+
+    INK_SPILLS.forEach((spill) => {
+      const active = isInkSpillActive(spill, time);
+      const elapsed = (time - inkSpillEpoch + spill.phaseMs) % spill.cycleMs;
+      const pulse = 0.5 + (Math.sin(time * 0.008 + spill.phaseMs) + 1) * 0.25;
+      context.save();
+      context.globalAlpha = active ? 0.82 + pulse * 0.16 : 0.09;
+      context.fillStyle = active ? "rgba(12, 17, 24, 0.96)" : "rgba(27, 31, 35, 0.65)";
+      context.strokeStyle = active ? `rgba(198, 83, 77, ${0.42 + pulse * 0.4})` : "rgba(54, 60, 62, 0.4)";
+      context.lineWidth = active ? 1.5 : 1;
+      context.shadowColor = active ? "rgba(168, 48, 48, 0.65)" : "transparent";
+      context.shadowBlur = active ? 8 + pulse * 5 : 0;
+      context.beginPath();
+      context.ellipse(spill.x, spill.y, spill.radiusX, spill.radiusY, 0, 0, Math.PI * 2);
+      context.fill();
+      context.stroke();
+      context.beginPath();
+      context.ellipse(
+        spill.x - spill.radiusX * 0.2,
+        spill.y - 1,
+        spill.radiusX * 0.46,
+        spill.radiusY * 0.42,
+        -0.12,
+        Math.PI,
+        Math.PI * 2,
+      );
+      context.stroke();
+
+      if (active) {
+        context.fillStyle = "rgba(225, 106, 92, 0.8)";
+        context.beginPath();
+        context.ellipse(
+          spill.x + spill.radiusX * 0.28,
+          spill.y - spill.radiusY * 0.35,
+          2.2 + pulse,
+          1.1 + pulse * 0.35,
+          -0.25,
+          0,
+          Math.PI * 2,
+        );
+        context.fill();
+        context.globalAlpha *= Math.max(0.25, 1 - elapsed / spill.activeMs);
+        context.beginPath();
+        context.arc(spill.x, spill.y, spill.radiusX + 4 + pulse * 5, 0, Math.PI * 2);
+        context.strokeStyle = "rgba(255, 126, 103, 0.42)";
+        context.setLineDash([3, 5]);
+        context.stroke();
       }
       context.restore();
     });
