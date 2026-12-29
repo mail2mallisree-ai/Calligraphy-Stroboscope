@@ -1890,7 +1890,7 @@
         instruction = "Wait for GAP OPEN, then press C or click CROSS to cross this lane.";
       } else {
         label = `SPLIT CIRCUIT · SAFE GAPS ${crossedCount} / 2`;
-        instruction = `Aim at ${target.label}, freeze/cross both gaps. F toggles friction; avoid active spills.`;
+        instruction = `Aim at ${target.label}, freeze it, then cross its gap. F toggles friction; avoid spills.`;
       }
 
       roundedRect(244, 166, 512, 36, 10, "rgba(12, 21, 28, 0.9)", "rgba(145, 229, 220, 0.52)");
