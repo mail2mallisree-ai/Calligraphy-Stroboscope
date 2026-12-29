@@ -23,6 +23,11 @@
   const GRID_X = 285;
   const GRID_Y = 220;
   const FLASH_DURATION = 320;
+  const RIG_ORIGIN = { x: 190, y: 430 };
+  const TARGET_GEAR = { x: 820, y: 430 };
+  const MAX_AIM_ANGLE = (42 * Math.PI) / 180;
+  const AIM_STEP = (2 * Math.PI) / 180;
+  const TARGET_TOLERANCE = (4 * Math.PI) / 180;
   const COLORS = {
     ink: "#d8c8a4",
     inkLight: "#f2e4c4",
@@ -67,6 +72,9 @@
   let gameActive = false;
   let selectedCell = { row: 2, column: 0 };
   let flashUntil = 0;
+  let gearLitUntil = 0;
+  let aimAngle = 0;
+  let rigDragging = false;
 
   function rotate(direction, turns) {
     return (direction + turns + 4) % 4;
@@ -88,6 +96,9 @@
     won = false;
     selectedCell = { row: 2, column: 0 };
     flashUntil = 0;
+    gearLitUntil = 0;
+    aimAngle = 0;
+    rigDragging = false;
     gameStatus.textContent = `Puzzle ready. Shutter row ${selectedCell.row + 1}, column ${selectedCell.column + 1} selected.`;
   }
 
