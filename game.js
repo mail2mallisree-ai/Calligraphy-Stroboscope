@@ -804,6 +804,11 @@
     return getRequiredTargetGear();
   }
 
+  function haveAllTargetGapsBeenCrossed() {
+    return selectedLevel !== 1
+      || getTargetGears().every((target) => crossedTargetIds.has(target.id));
+  }
+
   function getStrobeAlignmentState(targetOverride = null) {
     const hit = castBeamHit();
     const target = targetOverride
@@ -1169,7 +1174,7 @@
           const nextTarget = getRequiredTargetGear();
           if (nextTarget) {
             gameStatus.textContent = `${crossedTarget.label} crossed. Now freeze and cross ${nextTarget.label}.`;
-          } else if (hasWon()) {
+          } else if (hasWon() && haveAllTargetGapsBeenCrossed()) {
             won = true;
             gamePhase = GAME_PHASE.SOLVED;
             gameStatus.textContent = "Both target gaps crossed and the ink route is complete. Split Circuit cleared!";
@@ -1182,6 +1187,7 @@
           tutorialSpillStartedAt = time;
           gameStatus.textContent = "Nice crossing. One blot will cycle first; wait for its dark stain to fade before walking through.";
         }
+        crossingState.targetId = "";
       }
     }
     crossingState.trail.forEach((pt) => {
