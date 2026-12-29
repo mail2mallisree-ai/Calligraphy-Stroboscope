@@ -25,6 +25,16 @@
   const FLASH_DURATION = 320;
   const RIG_ORIGIN = { x: 190, y: 430 };
   const TARGET_GEAR = { x: 820, y: 430 };
+  const GEAR_MODULE = 5.2;
+  const GEAR_ARENA = { left: 94, right: 906, top: 172, bottom: 562 };
+  const GRID_OBSTACLE = {
+    left: GRID_X - 6,
+    right: GRID_X + GRID_SIZE * TILE_SIZE + (GRID_SIZE - 1) * TILE_GAP + 6,
+    top: GRID_Y - 6,
+    bottom: GRID_Y + 3 * TILE_SIZE + 2 * TILE_GAP + 6,
+  };
+  const EMITTER_OBSTACLE = { x: RIG_ORIGIN.x, y: RIG_ORIGIN.y, radius: 44 };
+  const MAX_ANGULAR_SPEED = 24;
   const MAX_AIM_ANGLE = (42 * Math.PI) / 180;
   const AIM_STEP = (2 * Math.PI) / 180;
   const TARGET_TOLERANCE = (4 * Math.PI) / 180;
@@ -34,6 +44,7 @@
     muted: "#87939a",
     gold: "#f0bf68",
     cyan: "#91e5dc",
+    coral: "#ff7e67",
     tile: "#202d36",
     tileHover: "#293943",
   };
@@ -75,6 +86,549 @@
   let gearLitUntil = 0;
   let aimAngle = 0;
   let rigDragging = false;
+  let gears = [];
+  let sparks = [];
+  let gearRipples = [];
+  let meshContacts = [];
+  let wallFlashes = { left: 0, right: 0, top: 0, bottom: 0, grid: 0, emitter: 0 };
+  let lastFrameTime = 0;
+  let showFullBounds = false;
+  let gearsPaused = false;
+  let hoveredGear = null;
+  let draggedGear = null;
+  let dragOffset = { x: 0, y: 0 };
+  let dragLastPoint = { x: 0, y: 0 };
+  let dragMoved = 0;
+  let lastBeamHit = null;
+
+  function makeGear({
+    id,
+    label,
+    x,
+    y,
+    teeth,
+    spokes,
+    angularVelocity,
+    angle = 0,
+    role = "idler",
+    accent = "gold",
+  }) {
+    const pitchRadius = (teeth * GEAR_MODULE) / 2;
+    const outerRadius = pitchRadius + GEAR_MODULE;
+    const innerRadius = pitchRadius - GEAR_MODULE * 1.25;
+    const hubRadius = Math.max(7, innerRadius * 0.34);
+    return {
+      id,
+      label,
+      x,
+      y,
+      vx: 0,
+      vy: 0,
+      teeth,
+      spokes,
+      pitchRadius,
+      outerRadius,
+      innerRadius,
+      collisionRadius: outerRadius,
+      hubRadius,
+      angle,
+      angularVelocity,
+      baseSpeed: angularVelocity,
+      role,
+      accent,
+      litUntil: 0,
+      collisionFlash: 0,
+      meshFlash: 0,
+      boostFlash: 0,
+      ghosts: [],
+      collidingIds: new Set(),
+      meshedIds: new Set(),
+    };
+  }
+
+  function meshedAngle(parent, childTeeth, theta) {
+    return theta + Math.PI + Math.PI / childTeeth - (parent.angle - theta) * (parent.teeth / childTeeth);
+  }
+
+  function resetGears() {
+    sparks = [];
+    gearRipples = [];
+    meshContacts = [];
+    wallFlashes = { left: 0, right: 0, top: 0, bottom: 0, grid: 0, emitter: 0 };
+    hoveredGear = null;
+    draggedGear = null;
+    lastBeamHit = null;
+
+    const target = makeGear({
+      id: "target",
+      label: "TARGET GEAR",
+      x: TARGET_GEAR.x,
+      y: TARGET_GEAR.y,
+      teeth: 12,
+      spokes: 6,
+      angularVelocity: 5.2,
+      angle: 0,
+      role: "target",
+      accent: "cyan",
+    });
+
+    const tRelay = (-120 * Math.PI) / 180;
+    const relayPitch = (10 * GEAR_MODULE) / 2;
+    const relayDist = target.pitchRadius + relayPitch;
+    const relay = makeGear({
+      id: "relay",
+      label: "RELAY",
+      x: target.x + Math.cos(tRelay) * relayDist,
+      y: target.y + Math.sin(tRelay) * relayDist,
+      teeth: 10,
+      spokes: 5,
+      angularVelocity: -(target.angularVelocity * target.teeth) / 10,
+      angle: meshedAngle(target, 10, tRelay),
+      role: "relay",
+      accent: "gold",
+    });
+
+    const tDrive = (-42 * Math.PI) / 180;
+    const drivePitch = (16 * GEAR_MODULE) / 2;
+    const driveDist = relay.pitchRadius + drivePitch;
+    const drive = makeGear({
+      id: "drive",
+      label: "DRIVE",
+      x: relay.x + Math.cos(tDrive) * driveDist,
+      y: relay.y + Math.sin(tDrive) * driveDist,
+      teeth: 16,
+      spokes: 4,
+      angularVelocity: -(relay.angularVelocity * relay.teeth) / 16,
+      angle: meshedAngle(relay, 16, tDrive),
+      role: "driver",
+      accent: "gold",
+    });
+
+    const tPinion = (-126 * Math.PI) / 180;
+    const pinionPitch = (8 * GEAR_MODULE) / 2;
+    const pinionDist = drive.pitchRadius + pinionPitch;
+    const pinion = makeGear({
+      id: "pinion",
+      label: "PINION",
+      x: drive.x + Math.cos(tPinion) * pinionDist,
+      y: drive.y + Math.sin(tPinion) * pinionDist,
+      teeth: 8,
+      spokes: 4,
+      angularVelocity: -(drive.angularVelocity * drive.teeth) / 8,
+      angle: meshedAngle(drive, 8, tPinion),
+      role: "pinion",
+      accent: "cyan",
+    });
+
+    const tSpur = (126 * Math.PI) / 180;
+    const spurPitch = (8 * GEAR_MODULE) / 2;
+    const spurDist = target.pitchRadius + spurPitch;
+    const spur = makeGear({
+      id: "spur",
+      label: "SPUR",
+      x: target.x + Math.cos(tSpur) * spurDist,
+      y: target.y + Math.sin(tSpur) * spurDist,
+      teeth: 8,
+      spokes: 3,
+      angularVelocity: -(target.angularVelocity * target.teeth) / 8,
+      angle: meshedAngle(target, 8, tSpur),
+      role: "pinion",
+      accent: "gold",
+    });
+
+    const flywheel = makeGear({
+      id: "flywheel",
+      label: "FLYWHEEL",
+      x: 166,
+      y: 248,
+      teeth: 12,
+      spokes: 6,
+      angularVelocity: 6.4,
+      angle: 0.25,
+      role: "driver",
+      accent: "gold",
+    });
+
+    const tEsc = (30 * Math.PI) / 180;
+    const escPitch = (8 * GEAR_MODULE) / 2;
+    const escDist = flywheel.pitchRadius + escPitch;
+    const escapement = makeGear({
+      id: "escapement",
+      label: "TURBO",
+      x: flywheel.x + Math.cos(tEsc) * escDist,
+      y: flywheel.y + Math.sin(tEsc) * escDist,
+      teeth: 8,
+      spokes: 4,
+      angularVelocity: -(flywheel.angularVelocity * flywheel.teeth) / 8,
+      angle: meshedAngle(flywheel, 8, tEsc),
+      role: "pinion",
+      accent: "cyan",
+    });
+
+    gears = [target, relay, drive, pinion, spur, flywheel, escapement];
+  }
+
+  function spawnSparks(x, y, nx, ny, count, color) {
+    for (let i = 0; i < count; i += 1) {
+      if (sparks.length > 140) {
+        sparks.shift();
+      }
+      const spread = (Math.random() - 0.5) * 1.9;
+      const baseAngle = Math.atan2(ny, nx) + spread;
+      const speed = 70 + Math.random() * 190;
+      sparks.push({
+        x,
+        y,
+        vx: Math.cos(baseAngle) * speed,
+        vy: Math.sin(baseAngle) * speed,
+        life: 0.22 + Math.random() * 0.28,
+        maxLife: 0.5,
+        color,
+        size: 1.5 + Math.random() * 1.8,
+      });
+    }
+  }
+
+  function spawnRipple(x, y, radius, color) {
+    gearRipples.push({
+      x,
+      y,
+      radius,
+      life: 0.42,
+      maxLife: 0.42,
+      color,
+    });
+  }
+
+  function clampAngular(omega) {
+    return Math.max(-MAX_ANGULAR_SPEED, Math.min(MAX_ANGULAR_SPEED, omega));
+  }
+
+  function updateGearPhysics(dt, time) {
+    Object.keys(wallFlashes).forEach((key) => {
+      wallFlashes[key] = Math.max(0, wallFlashes[key] - dt * 3.5);
+    });
+
+    gears.forEach((gear) => {
+      gear.collisionFlash = Math.max(0, gear.collisionFlash - dt * 3.2);
+      gear.meshFlash = Math.max(0, gear.meshFlash - dt * 3.2);
+      gear.boostFlash = Math.max(0, gear.boostFlash - dt * 2.5);
+      gear.collidingIds.clear();
+      gear.meshedIds.clear();
+
+      if (!gearsPaused) {
+        gear.angle += gear.angularVelocity * dt;
+        const speedDiff = gear.baseSpeed - gear.angularVelocity;
+        if (Math.abs(gear.angularVelocity) > Math.abs(gear.baseSpeed)) {
+          gear.angularVelocity += speedDiff * Math.min(1, dt * 0.45);
+        }
+      }
+
+      if (gear !== draggedGear) {
+        gear.x += gear.vx * dt;
+        gear.y += gear.vy * dt;
+        const damping = Math.pow(0.06, dt);
+        gear.vx *= damping;
+        gear.vy *= damping;
+        if (Math.abs(gear.vx) < 2) {
+          gear.vx = 0;
+        }
+        if (Math.abs(gear.vy) < 2) {
+          gear.vy = 0;
+        }
+      }
+
+      if (time < gear.litUntil) {
+        if (gear.ghosts.length === 0 || Math.abs(gear.angle - gear.ghosts[0].angle) > 0.11) {
+          gear.ghosts.unshift({ angle: gear.angle, life: 0.24 });
+          if (gear.ghosts.length > 4) {
+            gear.ghosts.pop();
+          }
+        }
+      }
+      gear.ghosts.forEach((g) => {
+        g.life -= dt;
+      });
+      gear.ghosts = gear.ghosts.filter((g) => g.life > 0);
+    });
+
+    meshContacts = [];
+
+    // Resolve gear-to-wall, gear-to-grid, and gear-to-emitter collision boundaries
+    gears.forEach((gear) => {
+      const r = gear.outerRadius;
+      if (gear.x - r < GEAR_ARENA.left) {
+        gear.x = GEAR_ARENA.left + r;
+        if (Math.abs(gear.vx) > 25) {
+          spawnSparks(GEAR_ARENA.left, gear.y, 1, 0, 5, COLORS.coral);
+        }
+        gear.vx = Math.abs(gear.vx) * 0.55;
+        gear.collisionFlash = Math.max(gear.collisionFlash, 0.75);
+        wallFlashes.left = 1;
+      }
+      if (gear.x + r > GEAR_ARENA.right) {
+        gear.x = GEAR_ARENA.right - r;
+        if (Math.abs(gear.vx) > 25) {
+          spawnSparks(GEAR_ARENA.right, gear.y, -1, 0, 5, COLORS.coral);
+        }
+        gear.vx = -Math.abs(gear.vx) * 0.55;
+        gear.collisionFlash = Math.max(gear.collisionFlash, 0.75);
+        wallFlashes.right = 1;
+      }
+      if (gear.y - r < GEAR_ARENA.top) {
+        gear.y = GEAR_ARENA.top + r;
+        if (Math.abs(gear.vy) > 25) {
+          spawnSparks(gear.x, GEAR_ARENA.top, 0, 1, 5, COLORS.coral);
+        }
+        gear.vy = Math.abs(gear.vy) * 0.55;
+        gear.collisionFlash = Math.max(gear.collisionFlash, 0.75);
+        wallFlashes.top = 1;
+      }
+      if (gear.y + r > GEAR_ARENA.bottom) {
+        gear.y = GEAR_ARENA.bottom - r;
+        if (Math.abs(gear.vy) > 25) {
+          spawnSparks(gear.x, GEAR_ARENA.bottom, 0, -1, 5, COLORS.coral);
+        }
+        gear.vy = -Math.abs(gear.vy) * 0.55;
+        gear.collisionFlash = Math.max(gear.collisionFlash, 0.75);
+        wallFlashes.bottom = 1;
+      }
+
+      // Grid rectangle obstacle collision
+      const closestX = Math.max(GRID_OBSTACLE.left, Math.min(gear.x, GRID_OBSTACLE.right));
+      const closestY = Math.max(GRID_OBSTACLE.top, Math.min(gear.y, GRID_OBSTACLE.bottom));
+      const gdx = gear.x - closestX;
+      const gdy = gear.y - closestY;
+      const gDist = Math.hypot(gdx, gdy);
+      if (gDist < r) {
+        let nx = 0;
+        let ny = 0;
+        let overlap = r - gDist;
+        if (gDist > 0.001) {
+          nx = gdx / gDist;
+          ny = gdy / gDist;
+        } else {
+          const toLeft = gear.x - GRID_OBSTACLE.left;
+          const toRight = GRID_OBSTACLE.right - gear.x;
+          const toTop = gear.y - GRID_OBSTACLE.top;
+          const toBottom = GRID_OBSTACLE.bottom - gear.y;
+          const minSide = Math.min(toLeft, toRight, toTop, toBottom);
+          if (minSide === toLeft) {
+            nx = -1;
+            overlap = r + toLeft;
+          } else if (minSide === toRight) {
+            nx = 1;
+            overlap = r + toRight;
+          } else if (minSide === toTop) {
+            ny = -1;
+            overlap = r + toTop;
+          } else {
+            ny = 1;
+            overlap = r + toBottom;
+          }
+        }
+        gear.x += nx * overlap;
+        gear.y += ny * overlap;
+        const vn = gear.vx * nx + gear.vy * ny;
+        if (vn < 0) {
+          gear.vx -= 1.55 * vn * nx;
+          gear.vy -= 1.55 * vn * ny;
+          if (-vn > 30) {
+            spawnSparks(closestX, closestY, nx, ny, 5, COLORS.gold);
+          }
+        }
+        gear.collisionFlash = Math.max(gear.collisionFlash, 0.85);
+        wallFlashes.grid = 1;
+      }
+
+      // Flash emitter circular obstacle collision
+      const edx = gear.x - EMITTER_OBSTACLE.x;
+      const edy = gear.y - EMITTER_OBSTACLE.y;
+      const eDist = Math.hypot(edx, edy);
+      const minEDist = r + EMITTER_OBSTACLE.radius;
+      if (eDist < minEDist) {
+        const nx = eDist > 0.001 ? edx / eDist : 0;
+        const ny = eDist > 0.001 ? edy / eDist : -1;
+        gear.x += nx * (minEDist - eDist);
+        gear.y += ny * (minEDist - eDist);
+        const vn = gear.vx * nx + gear.vy * ny;
+        if (vn < 0) {
+          gear.vx -= 1.5 * vn * nx;
+          gear.vy -= 1.5 * vn * ny;
+          if (-vn > 25) {
+            spawnSparks(
+              EMITTER_OBSTACLE.x + nx * EMITTER_OBSTACLE.radius,
+              EMITTER_OBSTACLE.y + ny * EMITTER_OBSTACLE.radius,
+              nx,
+              ny,
+              5,
+              COLORS.cyan,
+            );
+          }
+        }
+        gear.collisionFlash = Math.max(gear.collisionFlash, 0.85);
+        wallFlashes.emitter = 1;
+      }
+    });
+
+    // Resolve gear-to-gear pitch-circle collision & outer-tooth meshing boundaries
+    for (let i = 0; i < gears.length; i += 1) {
+      for (let j = i + 1; j < gears.length; j += 1) {
+        const a = gears[i];
+        const b = gears[j];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dist = Math.hypot(dx, dy);
+        const pitchSum = a.pitchRadius + b.pitchRadius;
+        const outerSum = a.outerRadius + b.outerRadius;
+        const nx = dist > 0.001 ? dx / dist : 1;
+        const ny = dist > 0.001 ? dy / dist : 0;
+
+        if (dist < pitchSum) {
+          // Solid core collision! Push gears apart so pitch boundaries never penetrate
+          const overlap = pitchSum - dist;
+          const aShare = a === draggedGear ? 0 : b === draggedGear ? 1 : 0.5;
+          const bShare = 1 - aShare;
+          a.x -= nx * overlap * aShare;
+          a.y -= ny * overlap * aShare;
+          b.x += nx * overlap * bShare;
+          b.y += ny * overlap * bShare;
+
+          const rvx = b.vx - a.vx;
+          const rvy = b.vy - a.vy;
+          const vn = rvx * nx + rvy * ny;
+          if (vn < 0) {
+            const impulse = -0.82 * vn;
+            if (a !== draggedGear) {
+              a.vx -= impulse * nx;
+              a.vy -= impulse * ny;
+            }
+            if (b !== draggedGear) {
+              b.vx += impulse * nx;
+              b.vy += impulse * ny;
+            }
+          }
+
+          a.collisionFlash = 1;
+          b.collisionFlash = 1;
+          a.collidingIds.add(b.id);
+          b.collidingIds.add(a.id);
+
+          const contactX = a.x + nx * a.pitchRadius;
+          const contactY = a.y + ny * a.pitchRadius;
+          meshContacts.push({ x: contactX, y: contactY, nx, ny, colliding: true, a, b });
+
+          if (overlap > 1.2 || -vn > 28) {
+            spawnSparks(contactX, contactY, -ny, nx, 4, COLORS.coral);
+          }
+        }
+
+        if (dist <= outerSum + 1) {
+          // Tooth-sweep mesh / engagement zone!
+          a.meshedIds.add(b.id);
+          b.meshedIds.add(a.id);
+          a.meshFlash = Math.max(a.meshFlash, 0.65);
+          b.meshFlash = Math.max(b.meshFlash, 0.65);
+
+          const contactX = a.x + nx * (a.pitchRadius * (dist / pitchSum));
+          const contactY = a.y + ny * (a.pitchRadius * (dist / pitchSum));
+          if (dist >= pitchSum) {
+            meshContacts.push({ x: contactX, y: contactY, nx, ny, colliding: false, a, b });
+          }
+
+          // Transfer fast tangential spin across meshed teeth
+          if (!gearsPaused) {
+            const relSpeedA = Math.abs(a.angularVelocity);
+            const relSpeedB = Math.abs(b.angularVelocity);
+            const targetBFromA = -(a.angularVelocity * a.teeth) / b.teeth;
+            const targetAFromB = -(b.angularVelocity * b.teeth) / a.teeth;
+            const couple = Math.min(1, dt * 11);
+            if (a.boostFlash > b.boostFlash + 0.05 || (a === draggedGear && b !== draggedGear)) {
+              b.angularVelocity = clampAngular(b.angularVelocity + (targetBFromA - b.angularVelocity) * couple);
+            } else if (b.boostFlash > a.boostFlash + 0.05 || (b === draggedGear && a !== draggedGear)) {
+              a.angularVelocity = clampAngular(a.angularVelocity + (targetAFromB - a.angularVelocity) * couple);
+            } else {
+              const blendA = relSpeedA >= relSpeedB ? 0.2 : 0.7;
+              const blendB = 1 - blendA;
+              a.angularVelocity = clampAngular(a.angularVelocity + (targetAFromB - a.angularVelocity) * couple * blendA);
+              b.angularVelocity = clampAngular(b.angularVelocity + (targetBFromA - b.angularVelocity) * couple * blendB);
+            }
+
+            if (Math.random() < 0.09 && Math.max(relSpeedA, relSpeedB) > 9.5) {
+              spawnSparks(contactX, contactY, -ny, nx, 1, COLORS.gold);
+            }
+          }
+        }
+      }
+    }
+
+    // Update particles & ripples
+    sparks.forEach((p) => {
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vx *= Math.pow(0.18, dt);
+      p.vy *= Math.pow(0.18, dt);
+      p.life -= dt;
+    });
+    sparks = sparks.filter((p) => p.life > 0);
+
+    gearRipples.forEach((rp) => {
+      rp.radius += 120 * dt;
+      rp.life -= dt;
+    });
+    gearRipples = gearRipples.filter((rp) => rp.life > 0);
+  }
+
+  function findGearAt(point, padding = 6) {
+    let found = null;
+    let bestDist = Infinity;
+    gears.forEach((gear) => {
+      const dist = Math.hypot(point.x - gear.x, point.y - gear.y);
+      if (dist <= gear.outerRadius + padding && dist < bestDist) {
+        bestDist = dist;
+        found = gear;
+      }
+    });
+    return found;
+  }
+
+  function castBeamHit() {
+    const muzzle = {
+      x: RIG_ORIGIN.x + Math.cos(aimAngle) * 78,
+      y: RIG_ORIGIN.y + Math.sin(aimAngle) * 78,
+    };
+    const dx = Math.cos(aimAngle);
+    const dy = Math.sin(aimAngle);
+    let bestT = 720;
+    let hitGear = null;
+
+    gears.forEach((gear) => {
+      const fx = muzzle.x - gear.x;
+      const fy = muzzle.y - gear.y;
+      const r = gear.outerRadius;
+      const b = 2 * (fx * dx + fy * dy);
+      const c = fx * fx + fy * fy - r * r;
+      const discriminant = b * b - 4 * c;
+      if (discriminant < 0) {
+        return;
+      }
+      const sqrtD = Math.sqrt(discriminant);
+      const t1 = (-b - sqrtD) / 2;
+      const t2 = (-b + sqrtD) / 2;
+      const hitT = t1 > 0 ? t1 : t2 > 0 ? t2 : -1;
+      if (hitT > 0 && hitT < bestT) {
+        bestT = hitT;
+        hitGear = gear;
+      }
+    });
+
+    return {
+      muzzle,
+      endpoint: { x: muzzle.x + dx * bestT, y: muzzle.y + dy * bestT },
+      distance: bestT,
+      gear: hitGear,
+    };
+  }
 
   function rotate(direction, turns) {
     return (direction + turns + 4) % 4;
@@ -99,7 +653,9 @@
     gearLitUntil = 0;
     aimAngle = 0;
     rigDragging = false;
-    gameStatus.textContent = `Puzzle ready. Shutter row ${selectedCell.row + 1}, column ${selectedCell.column + 1} selected.`;
+    lastFrameTime = 0;
+    resetGears();
+    gameStatus.textContent = `Puzzle ready. Shutter row ${selectedCell.row + 1}, column ${selectedCell.column + 1} selected. Fast-spinning gears active.`;
   }
 
   function getTileCenter(row, column) {
@@ -238,9 +794,14 @@
     context.fillText("Turn the ink. Let the light find its way.", 121, 159);
 
     const flashing = time < flashUntil;
+    const avgRpm = gears.length
+      ? Math.round(
+        (gears.reduce((sum, g) => sum + Math.abs(g.angularVelocity), 0) / gears.length) * (60 / (Math.PI * 2)),
+      )
+      : 0;
     const pulse = flashing ? 1 : 0.45 + (Math.sin(time * 0.004) + 1) * 0.2;
     context.globalAlpha = pulse;
-    context.fillStyle = COLORS.cyan;
+    context.fillStyle = gearsPaused ? COLORS.gold : COLORS.cyan;
     context.beginPath();
     context.arc(853, 84, 4, 0, Math.PI * 2);
     context.fill();
@@ -249,35 +810,44 @@
     context.font = "600 10px 'Segoe UI', sans-serif";
     context.textAlign = "right";
     context.letterSpacing = "2px";
-    context.fillText(flashing ? "FLASHING" : "STROBE READY", 878, 88);
+    context.fillText(flashing ? "FLASHING" : gearsPaused ? "GEARS PAUSED" : "STROBE READY", 878, 88);
+    context.letterSpacing = "1.5px";
+    context.fillStyle = showFullBounds ? COLORS.cyan : COLORS.gold;
+    context.font = "600 10px 'Segoe UI', sans-serif";
+    context.fillText(`${avgRpm} RPM · ${gears.length} GEARS`, 878, 108);
     context.letterSpacing = "0px";
     context.textAlign = "left";
   }
 
   function drawAimGuide() {
-    const muzzle = {
-      x: RIG_ORIGIN.x + Math.cos(aimAngle) * 78,
-      y: RIG_ORIGIN.y + Math.sin(aimAngle) * 78,
-    };
-    const endpoint = {
-      x: muzzle.x + Math.cos(aimAngle) * 720,
-      y: muzzle.y + Math.sin(aimAngle) * 720,
-    };
-
+    const hit = castBeamHit();
     context.save();
     context.beginPath();
     context.rect(78, 42, 844, 636);
     context.clip();
-    const guide = context.createLinearGradient(muzzle.x, muzzle.y, endpoint.x, endpoint.y);
-    guide.addColorStop(0, "rgba(240, 191, 104, 0.3)");
-    guide.addColorStop(1, "rgba(240, 191, 104, 0.02)");
+    const guide = context.createLinearGradient(hit.muzzle.x, hit.muzzle.y, hit.endpoint.x, hit.endpoint.y);
+    guide.addColorStop(0, hit.gear ? "rgba(145, 229, 220, 0.42)" : "rgba(240, 191, 104, 0.3)");
+    guide.addColorStop(1, hit.gear ? "rgba(145, 229, 220, 0.14)" : "rgba(240, 191, 104, 0.02)");
     context.strokeStyle = guide;
     context.lineWidth = 2;
     context.setLineDash([5, 9]);
     context.beginPath();
-    context.moveTo(muzzle.x, muzzle.y);
-    context.lineTo(endpoint.x, endpoint.y);
+    context.moveTo(hit.muzzle.x, hit.muzzle.y);
+    context.lineTo(hit.endpoint.x, hit.endpoint.y);
     context.stroke();
+
+    if (hit.gear) {
+      context.setLineDash([]);
+      context.strokeStyle = "rgba(145, 229, 220, 0.72)";
+      context.fillStyle = "rgba(145, 229, 220, 0.85)";
+      context.lineWidth = 1.5;
+      context.beginPath();
+      context.arc(hit.endpoint.x, hit.endpoint.y, 4, 0, Math.PI * 2);
+      context.fill();
+      context.beginPath();
+      context.arc(hit.endpoint.x, hit.endpoint.y, 9, 0, Math.PI * 2);
+      context.stroke();
+    }
     context.restore();
   }
 
@@ -360,32 +930,23 @@
     context.restore();
   }
 
-  function drawTargetGear(time) {
-    const lit = time < gearLitUntil;
-    const rotation = lit ? time * 0.002 : 0;
-    const { x, y } = TARGET_GEAR;
-
-    context.save();
-    context.shadowColor = lit ? "rgba(145, 229, 220, 0.85)" : "rgba(240, 191, 104, 0.16)";
-    context.shadowBlur = lit ? 24 : 8;
-    context.fillStyle = lit ? "#427b75" : "#26343a";
-    context.strokeStyle = lit ? COLORS.cyan : "rgba(216, 200, 164, 0.7)";
-    context.lineWidth = 2;
+  function drawGearPath(gear, angleOverride = gear.angle) {
+    const stepAngle = (Math.PI * 2) / gear.teeth;
     context.beginPath();
-    for (let tooth = 0; tooth < 12; tooth += 1) {
-      const base = rotation + (tooth * Math.PI * 2) / 12;
-      const points = [
-        [0, 25],
-        [0.2, 25],
-        [0.25, 34],
-        [0.7, 34],
-        [0.75, 25],
-        [1, 25],
+    for (let tooth = 0; tooth < gear.teeth; tooth += 1) {
+      const base = angleOverride + tooth * stepAngle;
+      const pts = [
+        [-0.30, gear.innerRadius],
+        [-0.21, gear.innerRadius],
+        [-0.12, gear.outerRadius],
+        [0.12, gear.outerRadius],
+        [0.21, gear.innerRadius],
+        [0.30, gear.innerRadius],
       ];
-      points.forEach(([fraction, radius], index) => {
-        const angle = base + (fraction * Math.PI * 2) / 12;
-        const px = x + Math.cos(angle) * radius;
-        const py = y + Math.sin(angle) * radius;
+      pts.forEach(([fraction, radius], index) => {
+        const a = base + fraction * stepAngle;
+        const px = gear.x + Math.cos(a) * radius;
+        const py = gear.y + Math.sin(a) * radius;
         if (tooth === 0 && index === 0) {
           context.moveTo(px, py);
         } else {
@@ -394,31 +955,407 @@
       });
     }
     context.closePath();
-    context.fill();
+  }
+
+  function drawArenaBoundaries() {
+    context.save();
+    // Outer arena boundary walls (subtle always, coral flash on collision)
+    const wallColor = (flash) =>
+      flash > 0.02
+        ? `rgba(255, 126, 103, ${0.28 + flash * 0.65})`
+        : showFullBounds
+          ? "rgba(240, 191, 104, 0.35)"
+          : "rgba(233, 217, 184, 0.08)";
+
+    context.lineWidth = showFullBounds ? 1.5 : 1;
+    context.setLineDash(showFullBounds ? [6, 5] : []);
+
+    // Top
+    context.strokeStyle = wallColor(wallFlashes.top);
+    context.beginPath();
+    context.moveTo(GEAR_ARENA.left, GEAR_ARENA.top);
+    context.lineTo(GEAR_ARENA.right, GEAR_ARENA.top);
+    context.stroke();
+    // Bottom
+    context.strokeStyle = wallColor(wallFlashes.bottom);
+    context.beginPath();
+    context.moveTo(GEAR_ARENA.left, GEAR_ARENA.bottom);
+    context.lineTo(GEAR_ARENA.right, GEAR_ARENA.bottom);
+    context.stroke();
+    // Left
+    context.strokeStyle = wallColor(wallFlashes.left);
+    context.beginPath();
+    context.moveTo(GEAR_ARENA.left, GEAR_ARENA.top);
+    context.lineTo(GEAR_ARENA.left, GEAR_ARENA.bottom);
+    context.stroke();
+    // Right
+    context.strokeStyle = wallColor(wallFlashes.right);
+    context.beginPath();
+    context.moveTo(GEAR_ARENA.right, GEAR_ARENA.top);
+    context.lineTo(GEAR_ARENA.right, GEAR_ARENA.bottom);
     context.stroke();
 
-    context.strokeStyle = lit ? "rgba(220, 255, 242, 0.85)" : "rgba(216, 200, 164, 0.58)";
-    context.lineWidth = 2;
-    for (let spoke = 0; spoke < 6; spoke += 1) {
-      const angle = rotation + (spoke * Math.PI) / 3;
+    // Puzzle grid collision obstacle boundary
+    if (showFullBounds || wallFlashes.grid > 0.02) {
+      context.strokeStyle =
+        wallFlashes.grid > 0.02
+          ? `rgba(240, 191, 104, ${0.35 + wallFlashes.grid * 0.6})`
+          : "rgba(145, 229, 220, 0.25)";
+      context.lineWidth = wallFlashes.grid > 0.02 ? 2 : 1;
+      context.setLineDash([5, 5]);
+      context.strokeRect(
+        GRID_OBSTACLE.left,
+        GRID_OBSTACLE.top,
+        GRID_OBSTACLE.right - GRID_OBSTACLE.left,
+        GRID_OBSTACLE.bottom - GRID_OBSTACLE.top,
+      );
+    }
+
+    // Emitter collision circle boundary
+    if (showFullBounds || wallFlashes.emitter > 0.02) {
+      context.strokeStyle =
+        wallFlashes.emitter > 0.02
+          ? `rgba(145, 229, 220, ${0.4 + wallFlashes.emitter * 0.6})`
+          : "rgba(240, 191, 104, 0.3)";
+      context.lineWidth = wallFlashes.emitter > 0.02 ? 2 : 1;
+      context.setLineDash([4, 4]);
       context.beginPath();
-      context.moveTo(x + Math.cos(angle) * 9, y + Math.sin(angle) * 9);
-      context.lineTo(x + Math.cos(angle) * 22, y + Math.sin(angle) * 22);
+      context.arc(EMITTER_OBSTACLE.x, EMITTER_OBSTACLE.y, EMITTER_OBSTACLE.radius, 0, Math.PI * 2);
       context.stroke();
     }
+    context.restore();
+  }
+
+  function drawGear(gear, time) {
+    const lit = time < gear.litUntil;
+    const isHovered = hoveredGear === gear;
+    const isDragged = draggedGear === gear;
+    const isColliding = gear.collisionFlash > 0.08;
+    const isMeshed = gear.meshedIds.size > 0;
+    const speed = Math.abs(gear.angularVelocity);
+
+    context.save();
+
+    // 1) Stroboscopic afterimage ghosts when illuminated by the flash emitter
+    gear.ghosts.forEach((ghost) => {
+      const alpha = (ghost.life / 0.24) * 0.32;
+      context.save();
+      context.globalAlpha = alpha;
+      drawGearPath(gear, ghost.angle);
+      context.strokeStyle = COLORS.cyan;
+      context.lineWidth = 1.5;
+      context.stroke();
+      context.restore();
+    });
+
+    // 2) Fast-spin motion blur streaks along the tooth track
+    if (speed > 2.2 && !gearsPaused) {
+      const intensity = Math.min(1, (speed - 2.2) / 14);
+      const streakRadius = (gear.outerRadius + gear.innerRadius) / 2;
+      const arcSpan = 0.25 + intensity * 0.55;
+      const dir = Math.sign(gear.angularVelocity) || 1;
+      context.save();
+      context.lineWidth = (gear.outerRadius - gear.innerRadius) * (0.45 + intensity * 0.3);
+      context.lineCap = "round";
+      for (let k = 0; k < 3; k += 1) {
+        const start = gear.angle + (k * Math.PI * 2) / 3;
+        context.strokeStyle = lit
+          ? `rgba(145, 229, 220, ${0.12 + intensity * 0.14})`
+          : isColliding
+            ? `rgba(255, 126, 103, ${0.12 + intensity * 0.14})`
+            : gear.accent === "cyan"
+              ? `rgba(145, 229, 220, ${0.07 + intensity * 0.1})`
+              : `rgba(240, 191, 104, ${0.07 + intensity * 0.1})`;
+        context.beginPath();
+        context.arc(gear.x, gear.y, streakRadius, start, start + arcSpan * dir, dir < 0);
+        context.stroke();
+      }
+      context.restore();
+    }
+
+    // 3) Outer collision / tooth-sweep boundary ring (always crisp & visually clear)
+    context.save();
+    let boundaryColor =
+      gear.accent === "cyan" ? "rgba(145, 229, 220, 0.34)" : "rgba(240, 191, 104, 0.3)";
+    let boundaryWidth = 1.2;
+    if (isColliding) {
+      boundaryColor = `rgba(255, 126, 103, ${0.65 + gear.collisionFlash * 0.35})`;
+      boundaryWidth = 2.4;
+    } else if (isDragged) {
+      boundaryColor = "rgba(145, 229, 220, 0.92)";
+      boundaryWidth = 2.2;
+    } else if (isHovered || lit) {
+      boundaryColor = lit ? "rgba(145, 229, 220, 0.85)" : "rgba(240, 191, 104, 0.82)";
+      boundaryWidth = 1.9;
+    } else if (isMeshed && showFullBounds) {
+      boundaryColor = "rgba(145, 229, 220, 0.55)";
+    }
+    context.strokeStyle = boundaryColor;
+    context.lineWidth = boundaryWidth;
+    context.setLineDash(isColliding ? [] : [5, 4]);
     context.beginPath();
-    context.arc(x, y, 9, 0, Math.PI * 2);
-    context.fillStyle = lit ? "#baf4e5" : "#bba36e";
-    context.fill();
+    context.arc(gear.x, gear.y, gear.outerRadius + 1.5, 0, Math.PI * 2);
     context.stroke();
 
-    context.fillStyle = lit ? COLORS.cyan : COLORS.muted;
-    context.font = "600 9px 'Segoe UI', sans-serif";
-    context.textAlign = "center";
-    context.letterSpacing = "1px";
-    context.fillText(lit ? "GEAR LIT" : "TARGET GEAR", x, y - 48);
-    context.letterSpacing = "0px";
+    // Inner solid pitch-circle collision core boundary
+    context.setLineDash([]);
+    context.strokeStyle = isColliding
+      ? "rgba(255, 126, 103, 0.65)"
+      : showFullBounds || isHovered || isDragged
+        ? "rgba(145, 229, 220, 0.48)"
+        : "rgba(216, 200, 164, 0.14)";
+    context.lineWidth = showFullBounds || isColliding ? 1.4 : 1;
+    context.beginPath();
+    context.arc(gear.x, gear.y, gear.pitchRadius, 0, Math.PI * 2);
+    context.stroke();
     context.restore();
+
+    // 4) Main gear body with crisp metallic radial gradient
+    const bodyGrad = context.createRadialGradient(
+      gear.x - gear.innerRadius * 0.25,
+      gear.y - gear.innerRadius * 0.25,
+      gear.hubRadius * 0.5,
+      gear.x,
+      gear.y,
+      gear.outerRadius,
+    );
+    if (lit) {
+      bodyGrad.addColorStop(0, "#75cec3");
+      bodyGrad.addColorStop(0.6, "#36716c");
+      bodyGrad.addColorStop(1, "#214b49");
+    } else if (isColliding) {
+      bodyGrad.addColorStop(0, "#7c4743");
+      bodyGrad.addColorStop(0.7, "#422b30");
+      bodyGrad.addColorStop(1, "#291d22");
+    } else if (gear.accent === "cyan") {
+      bodyGrad.addColorStop(0, "#3b565e");
+      bodyGrad.addColorStop(0.7, "#24373f");
+      bodyGrad.addColorStop(1, "#1b2830");
+    } else {
+      bodyGrad.addColorStop(0, "#4e473c");
+      bodyGrad.addColorStop(0.7, "#2b353c");
+      bodyGrad.addColorStop(1, "#1e272e");
+    }
+
+    context.save();
+    context.shadowColor = lit
+      ? "rgba(145, 229, 220, 0.72)"
+      : isColliding
+        ? "rgba(255, 126, 103, 0.58)"
+        : isHovered || isDragged
+          ? "rgba(240, 191, 104, 0.42)"
+          : "rgba(0, 0, 0, 0.35)";
+    context.shadowBlur = lit ? 22 : isColliding || isHovered || isDragged ? 16 : 8;
+    drawGearPath(gear);
+    context.fillStyle = bodyGrad;
+    context.fill();
+    context.lineWidth = lit || isHovered || isDragged ? 2 : 1.5;
+    context.strokeStyle = lit
+      ? COLORS.cyan
+      : isColliding
+        ? COLORS.coral
+        : isHovered || isDragged
+          ? "#ffe09a"
+          : gear.accent === "cyan"
+            ? "rgba(145, 229, 220, 0.85)"
+            : "rgba(232, 198, 139, 0.85)";
+    context.stroke();
+    context.restore();
+
+    // 5) Cutout windows / spokes for instant visual clarity of fast rotation
+    const windowInner = gear.hubRadius + 3;
+    const windowOuter = gear.innerRadius - 3.5;
+    if (windowOuter > windowInner + 2) {
+      context.save();
+      context.strokeStyle = lit
+        ? "rgba(218, 255, 245, 0.9)"
+        : gear.accent === "cyan"
+          ? "rgba(145, 229, 220, 0.65)"
+          : "rgba(240, 191, 104, 0.68)";
+      context.lineWidth = 1.6;
+      context.beginPath();
+      context.arc(gear.x, gear.y, windowOuter + 1.5, 0, Math.PI * 2);
+      context.stroke();
+
+      for (let s = 0; s < gear.spokes; s += 1) {
+        const a0 = gear.angle + (s * Math.PI * 2) / gear.spokes + 0.19;
+        const a1 = gear.angle + ((s + 1) * Math.PI * 2) / gear.spokes - 0.19;
+        if (a1 > a0) {
+          context.beginPath();
+          context.arc(gear.x, gear.y, windowOuter, a0, a1);
+          context.arc(gear.x, gear.y, windowInner, a1, a0, true);
+          context.closePath();
+          context.fillStyle = "rgba(16, 24, 32, 0.68)";
+          context.fill();
+          context.strokeStyle = lit
+            ? "rgba(145, 229, 220, 0.45)"
+            : "rgba(216, 200, 164, 0.25)";
+          context.lineWidth = 1;
+          context.stroke();
+        }
+      }
+      context.restore();
+    }
+
+    // 6) Center axle hub & directional timing marker dot
+    context.beginPath();
+    context.arc(gear.x, gear.y, gear.hubRadius, 0, Math.PI * 2);
+    context.fillStyle = lit
+      ? "#c7faec"
+      : isColliding
+        ? COLORS.coral
+        : gear.accent === "cyan"
+          ? "#88d7ce"
+          : "#d6b06d";
+    context.fill();
+    context.strokeStyle = "#162129";
+    context.lineWidth = 1.8;
+    context.stroke();
+
+    context.beginPath();
+    context.arc(gear.x, gear.y, Math.max(2.5, gear.hubRadius * 0.36), 0, Math.PI * 2);
+    context.fillStyle = "#152028";
+    context.fill();
+
+    // High-contrast timing index dot on tooth #0 so speed & direction pop
+    const dotRadius = (gear.outerRadius + gear.innerRadius) / 2 - 1;
+    const dotX = gear.x + Math.cos(gear.angle) * dotRadius;
+    const dotY = gear.y + Math.sin(gear.angle) * dotRadius;
+    context.beginPath();
+    context.arc(dotX, dotY, 2.7, 0, Math.PI * 2);
+    context.fillStyle = lit ? "#ffffff" : gear.angularVelocity >= 0 ? COLORS.cyan : COLORS.gold;
+    context.fill();
+
+    // 7) Optional telemetry overlay (full bounds mode) or Target Gear label
+    if (gear.role === "target" && !showFullBounds && !isHovered) {
+      context.fillStyle = lit ? COLORS.cyan : COLORS.muted;
+      context.font = "600 9px 'Segoe UI', sans-serif";
+      context.textAlign = "center";
+      context.letterSpacing = "1px";
+      context.fillText(lit ? "TARGET LIT" : "TARGET", gear.x, gear.y - gear.outerRadius - 8);
+      context.letterSpacing = "0px";
+    }
+
+    if (showFullBounds) {
+      const rpm = Math.round(Math.abs(gear.angularVelocity) * (60 / (Math.PI * 2)));
+      const dirArrow = gear.angularVelocity >= 0 ? "↻" : "↺";
+      // Tangent velocity indicator arrow
+      const velLen = Math.min(28, 8 + speed * 1.4);
+      const tAngle = gear.angle + (gear.angularVelocity >= 0 ? Math.PI / 2 : -Math.PI / 2);
+      const vx1 = gear.x + Math.cos(gear.angle) * (gear.outerRadius + 5);
+      const vy1 = gear.y + Math.sin(gear.angle) * (gear.outerRadius + 5);
+      const vx2 = vx1 + Math.cos(tAngle) * velLen;
+      const vy2 = vy1 + Math.sin(tAngle) * velLen;
+      context.strokeStyle = isColliding ? COLORS.coral : COLORS.cyan;
+      context.lineWidth = 1.5;
+      context.beginPath();
+      context.moveTo(vx1, vy1);
+      context.lineTo(vx2, vy2);
+      context.stroke();
+
+      context.fillStyle = isColliding ? COLORS.coral : COLORS.inkLight;
+      context.font = "600 9px 'Segoe UI', sans-serif";
+      context.textAlign = "center";
+      context.fillText(`${dirArrow} ${rpm} RPM`, gear.x, gear.y + gear.outerRadius + 14);
+      context.fillStyle = "rgba(145, 229, 220, 0.72)";
+      context.font = "9px 'Segoe UI', sans-serif";
+      context.fillText(`R:${Math.round(gear.outerRadius)}`, gear.x, gear.y - gear.outerRadius - 6);
+    }
+
+    context.restore();
+  }
+
+  function drawGearEffects() {
+    // Contact markers between meshing / colliding gears
+    meshContacts.forEach((c) => {
+      context.save();
+      context.fillStyle = c.colliding ? COLORS.coral : "rgba(145, 229, 220, 0.9)";
+      context.strokeStyle = c.colliding ? "rgba(255, 126, 103, 0.65)" : "rgba(240, 191, 104, 0.45)";
+      context.lineWidth = 1.5;
+      context.beginPath();
+      context.arc(c.x, c.y, c.colliding ? 4 : 2.8, 0, Math.PI * 2);
+      context.fill();
+
+      if (c.colliding || showFullBounds) {
+        const tx = -c.ny * 10;
+        const ty = c.nx * 10;
+        context.beginPath();
+        context.moveTo(c.x - tx, c.y - ty);
+        context.lineTo(c.x + tx, c.y + ty);
+        context.stroke();
+      }
+      if (c.colliding) {
+        context.beginPath();
+        context.arc(c.x, c.y, 10, 0, Math.PI * 2);
+        context.stroke();
+      }
+      context.restore();
+    });
+
+    // Click / boost ripples
+    gearRipples.forEach((rp) => {
+      const fade = rp.life / rp.maxLife;
+      context.save();
+      context.strokeStyle = rp.color;
+      context.globalAlpha = fade * 0.7;
+      context.lineWidth = 2.5 * fade;
+      context.beginPath();
+      context.arc(rp.x, rp.y, rp.radius, 0, Math.PI * 2);
+      context.stroke();
+      context.restore();
+    });
+
+    // Collision & boost sparks
+    sparks.forEach((p) => {
+      const fade = p.life / p.maxLife;
+      context.save();
+      context.globalAlpha = fade;
+      context.fillStyle = p.color;
+      context.beginPath();
+      context.arc(p.x, p.y, p.size * (0.5 + fade * 0.5), 0, Math.PI * 2);
+      context.fill();
+      context.restore();
+    });
+
+    // Crisp hover tooltip pill for the hovered gear
+    if (hoveredGear && !draggedGear) {
+      const g = hoveredGear;
+      const rpm = Math.round(Math.abs(g.angularVelocity) * (60 / (Math.PI * 2)));
+      const dir = g.angularVelocity >= 0 ? "CW" : "CCW";
+      const state = g.collisionFlash > 0.1
+        ? "COLLIDING"
+        : g.meshedIds.size > 0
+          ? `MESH×${g.meshedIds.size}`
+          : "FREE";
+      const line1 = `${g.label} · ${g.teeth}T`;
+      const line2 = `${rpm} RPM ${dir} · ${state}`;
+      const boxW = 128;
+      const boxH = 34;
+      let bx = g.x - boxW / 2;
+      bx = Math.max(96, Math.min(904 - boxW, bx));
+      let by = g.y - g.outerRadius - boxH - 12;
+      if (by < 146) {
+        by = g.y + g.outerRadius + 12;
+      }
+
+      context.save();
+      roundedRect(bx, by, boxW, boxH, 8, "rgba(14, 22, 29, 0.92)", "rgba(145, 229, 220, 0.45)");
+      context.textAlign = "center";
+      context.fillStyle = COLORS.inkLight;
+      context.font = "600 9.5px 'Segoe UI', sans-serif";
+      context.fillText(line1, bx + boxW / 2, by + 13);
+      context.fillStyle = state === "COLLIDING" ? COLORS.coral : COLORS.cyan;
+      context.font = "9px 'Segoe UI', sans-serif";
+      context.fillText(line2, bx + boxW / 2, by + 26);
+      context.textAlign = "left";
+      context.restore();
+    }
+  }
+
+  function drawAllGears(time) {
+    drawArenaBoundaries();
+    gears.forEach((gear) => drawGear(gear, time));
+    drawGearEffects();
   }
 
   function drawTile(row, column) {
@@ -540,14 +1477,8 @@
 
     const progress = 1 - remaining / FLASH_DURATION;
     const fade = remaining / FLASH_DURATION;
-    const muzzle = {
-      x: RIG_ORIGIN.x + Math.cos(aimAngle) * 78,
-      y: RIG_ORIGIN.y + Math.sin(aimAngle) * 78,
-    };
-    const endpoint = {
-      x: muzzle.x + Math.cos(aimAngle) * 720,
-      y: muzzle.y + Math.sin(aimAngle) * 720,
-    };
+    const hit = lastBeamHit || castBeamHit();
+    const { muzzle, endpoint } = hit;
     context.save();
     context.beginPath();
     context.rect(78, 42, 844, 636);
@@ -585,6 +1516,13 @@
     context.beginPath();
     context.arc(muzzle.x, muzzle.y, 5 + progress * 52, 0, Math.PI * 2);
     context.stroke();
+    if (hit.gear) {
+      context.strokeStyle = `rgba(145, 229, 220, ${0.9 * fade})`;
+      context.lineWidth = 2;
+      context.beginPath();
+      context.arc(endpoint.x, endpoint.y, 6 + progress * 34, 0, Math.PI * 2);
+      context.stroke();
+    }
     context.restore();
   }
 
@@ -592,8 +1530,39 @@
     context.textAlign = "center";
     context.fillStyle = COLORS.muted;
     context.font = "10px 'Segoe UI', sans-serif";
-    context.fillText("ARROWS SELECT  ·  ENTER TURN  ·  A / D AIM  ·  SPACE FLASH  ·  R RESET", 500, 580);
-    context.fillText("CLICK A DISC TO TURN  ·  CLICK OR DRAG THE RIG TOWARD THE GEAR", 500, 596);
+    context.fillText("ARROWS SELECT  ·  ENTER TURN  ·  A / D AIM  ·  SPACE FLASH  ·  G BOOST  ·  B BOUNDS  ·  P PAUSE", 500, 580);
+    context.fillText("CLICK GEAR TO BOOST  ·  DBL-CLICK REVERSE  ·  SCROLL SPEED  ·  DRAG TO COLLIDE & MESH", 500, 596);
+
+    roundedRect(
+      114,
+      610,
+      106,
+      38,
+      12,
+      showFullBounds ? "rgba(145, 229, 220, 0.18)" : "rgba(32, 45, 54, 0.72)",
+      showFullBounds ? "rgba(145, 229, 220, 0.65)" : "rgba(216, 200, 164, 0.28)",
+    );
+    context.fillStyle = showFullBounds ? COLORS.cyan : COLORS.ink;
+    context.font = "600 10px 'Segoe UI', sans-serif";
+    context.fillText(showFullBounds ? "BOUNDS: FULL" : "BOUNDS · B", 167, 634);
+
+    roundedRect(232, 610, 98, 38, 12, "rgba(240, 191, 104, 0.12)", "rgba(240, 191, 104, 0.42)");
+    context.fillStyle = COLORS.gold;
+    context.font = "600 10px 'Segoe UI', sans-serif";
+    context.fillText("BOOST · G", 281, 634);
+
+    roundedRect(
+      342,
+      610,
+      72,
+      38,
+      12,
+      gearsPaused ? "rgba(255, 126, 103, 0.16)" : "rgba(32, 45, 54, 0.72)",
+      gearsPaused ? "rgba(255, 126, 103, 0.58)" : "rgba(216, 200, 164, 0.28)",
+    );
+    context.fillStyle = gearsPaused ? COLORS.coral : COLORS.ink;
+    context.font = "600 10px 'Segoe UI', sans-serif";
+    context.fillText(gearsPaused ? "PLAY" : "PAUSE", 378, 634);
 
     context.fillStyle = "rgba(216, 200, 164, 0.16)";
     roundedRect(424, 618, 152, 36, 18, "rgba(32, 45, 54, 0.7)");
@@ -636,6 +1605,10 @@
     if (!gameActive) {
       return;
     }
+    const dt = lastFrameTime ? Math.min(0.05, Math.max(0.001, (time - lastFrameTime) / 1000)) : 1 / 60;
+    lastFrameTime = time;
+    updateGearPhysics(dt, time);
+
     const bounds = canvas.getBoundingClientRect();
     context.clearRect(0, 0, bounds.width, bounds.height);
     context.save();
@@ -645,14 +1618,14 @@
     drawFrame();
     drawHeader(time);
     drawAimGuide();
-    for (let row = 0; row < GRID_SIZE; row += 1) {
+    for (let row = 0; row < 3; row += 1) {
       for (let column = 0; column < GRID_SIZE; column += 1) {
         drawTile(row, column);
       }
     }
     drawStroboscopeRig(time);
     drawEndpoints(time);
-    drawTargetGear(time);
+    drawAllGears(time);
     drawStrobeFlash(time);
     drawFooter();
     context.restore();
@@ -736,18 +1709,69 @@
 
   function handlePointerMove(event) {
     lastPointer = toDesignCoordinates(event);
+    if (draggedGear && (event.buttons & 1) === 1) {
+      const targetX = lastPointer.x - dragOffset.x;
+      const targetY = lastPointer.y - dragOffset.y;
+      const stepX = targetX - draggedGear.x;
+      const stepY = targetY - draggedGear.y;
+      dragMoved += Math.hypot(lastPointer.x - dragLastPoint.x, lastPointer.y - dragLastPoint.y);
+      draggedGear.x = targetX;
+      draggedGear.y = targetY;
+      draggedGear.vx = Math.max(-700, Math.min(700, stepX * 28));
+      draggedGear.vy = Math.max(-700, Math.min(700, stepY * 28));
+      dragLastPoint = { x: lastPointer.x, y: lastPointer.y };
+      canvas.style.cursor = "grabbing";
+      return;
+    }
     if (rigDragging && (event.buttons & 1) === 1) {
       setAimFromPoint(lastPointer);
+      canvas.style.cursor = "crosshair";
+      return;
     }
+    hoveredGear = gameActive ? findGearAt(lastPointer, 6) : null;
+    canvas.style.cursor = hoveredGear ? "grab" : "pointer";
+  }
+
+  function boostGear(gear, amount = 7.5) {
+    const dir = Math.sign(gear.angularVelocity) || 1;
+    gear.angularVelocity = clampAngular(gear.angularVelocity + dir * amount);
+    gear.boostFlash = 1;
+    spawnRipple(gear.x, gear.y, gear.outerRadius * 0.7, gear.accent === "cyan" ? COLORS.cyan : COLORS.gold);
+    spawnSparks(gear.x, gear.y, Math.cos(gear.angle), Math.sin(gear.angle), 8, COLORS.cyan);
+    const rpm = Math.round(Math.abs(gear.angularVelocity) * (60 / (Math.PI * 2)));
+    gameStatus.textContent = `${gear.label} boosted to ${rpm} RPM.`;
+  }
+
+  function boostAllGears() {
+    gears.forEach((gear) => {
+      const dir = Math.sign(gear.angularVelocity) || 1;
+      gear.angularVelocity = clampAngular(gear.angularVelocity + dir * 7);
+      gear.boostFlash = 1;
+      spawnRipple(gear.x, gear.y, gear.outerRadius * 0.65, COLORS.gold);
+      spawnSparks(gear.x, gear.y, Math.cos(gear.angle), Math.sin(gear.angle), 6, COLORS.gold);
+    });
+    gameStatus.textContent = "All gears boosted to high speed.";
+  }
+
+  function toggleBoundsOverlay() {
+    showFullBounds = !showFullBounds;
+    gameStatus.textContent = showFullBounds
+      ? "Full collision boundary telemetry enabled."
+      : "Standard collision boundaries shown.";
+  }
+
+  function toggleGearsPaused() {
+    gearsPaused = !gearsPaused;
+    gameStatus.textContent = gearsPaused ? "Gears paused." : "Gears spinning.";
   }
 
   function announceAim() {
     const degrees = Math.round((aimAngle * 180) / Math.PI);
     const angleLabel = `${degrees > 0 ? "+" : ""}${degrees}°`;
-    const aligned = Math.abs(aimAngle) <= TARGET_TOLERANCE;
-    gameStatus.textContent = aligned
-      ? `Aim ${angleLabel}. Target gear aligned; press Space to flash.`
-      : `Aim ${angleLabel}. Adjust toward the target gear.`;
+    const hit = castBeamHit();
+    gameStatus.textContent = hit.gear
+      ? `Aim ${angleLabel}. ${hit.gear.label} in sights; press Space to flash.`
+      : `Aim ${angleLabel}. Adjust toward a gear.`;
   }
 
   function setAimFromPoint(point) {
@@ -764,11 +1788,30 @@
   function triggerFlash() {
     const now = performance.now();
     flashUntil = now + FLASH_DURATION;
-    if (Math.abs(aimAngle) <= TARGET_TOLERANCE) {
+    lastBeamHit = castBeamHit();
+    if (lastBeamHit.gear) {
+      const g = lastBeamHit.gear;
+      g.litUntil = now + 1800;
+      g.boostFlash = 1;
+      g.angularVelocity = clampAngular(g.angularVelocity + (Math.sign(g.angularVelocity) || 1) * 5.5);
+      if (g.role === "target") {
+        gearLitUntil = now + 1800;
+      }
+      spawnRipple(lastBeamHit.endpoint.x, lastBeamHit.endpoint.y, 8, COLORS.cyan);
+      spawnSparks(
+        lastBeamHit.endpoint.x,
+        lastBeamHit.endpoint.y,
+        -Math.cos(aimAngle),
+        -Math.sin(aimAngle),
+        12,
+        COLORS.cyan,
+      );
+      gameStatus.textContent = `Flash hit ${g.label}! Stroboscopic freeze effect active.`;
+    } else if (Math.abs(aimAngle) <= TARGET_TOLERANCE) {
       gearLitUntil = now + 1400;
-      gameStatus.textContent = "Flash aligned. Target gear illuminated.";
+      gameStatus.textContent = "Flash fired along target axis.";
     } else {
-      gameStatus.textContent = "Stroboscope flash fired. Adjust the aim toward the target gear.";
+      gameStatus.textContent = "Stroboscope flash fired. Aim at a gear collision boundary to illuminate it.";
     }
   }
 
@@ -806,14 +1849,42 @@
       return;
     }
     const point = toDesignCoordinates(event);
+    const boundsButton = point.x >= 114 && point.x <= 220 && point.y >= 610 && point.y <= 648;
+    const boostButton = point.x >= 232 && point.x <= 330 && point.y >= 610 && point.y <= 648;
+    const pauseButton = point.x >= 342 && point.x <= 414 && point.y >= 610 && point.y <= 648;
     const resetButton = point.x >= 790 && point.x <= 884 && point.y >= 610 && point.y <= 648;
     const flashButton = point.x >= 665 && point.x <= 775 && point.y >= 610 && point.y <= 648;
+    if (boundsButton) {
+      toggleBoundsOverlay();
+      return;
+    }
+    if (boostButton) {
+      boostAllGears();
+      return;
+    }
+    if (pauseButton) {
+      toggleGearsPaused();
+      return;
+    }
     if (resetButton) {
       resetPuzzle();
       return;
     }
     if (flashButton) {
       triggerFlash();
+      return;
+    }
+
+    const gear = findGearAt(point, 6);
+    if (gear) {
+      draggedGear = gear;
+      dragOffset = { x: point.x - gear.x, y: point.y - gear.y };
+      dragLastPoint = { x: point.x, y: point.y };
+      dragMoved = 0;
+      gear.vx = 0;
+      gear.vy = 0;
+      canvas.style.cursor = "grabbing";
+      canvas.setPointerCapture(event.pointerId);
       return;
     }
 
@@ -843,14 +1914,51 @@
     rotateSelectedTile();
   }
 
+  function handlePointerRelease() {
+    if (draggedGear && dragMoved < 6) {
+      boostGear(draggedGear);
+    }
+    draggedGear = null;
+    rigDragging = false;
+    hoveredGear = gameActive ? findGearAt(lastPointer, 6) : null;
+    canvas.style.cursor = hoveredGear ? "grab" : "pointer";
+  }
+
   canvas.addEventListener("pointermove", handlePointerMove);
   canvas.addEventListener("pointerdown", handlePointerDown);
-  canvas.addEventListener("pointerup", () => {
-    rigDragging = false;
+  canvas.addEventListener("pointerup", handlePointerRelease);
+  canvas.addEventListener("pointercancel", handlePointerRelease);
+  canvas.addEventListener("dblclick", (event) => {
+    if (!gameActive) {
+      return;
+    }
+    const gear = findGearAt(toDesignCoordinates(event), 6);
+    if (gear) {
+      gear.angularVelocity = -gear.angularVelocity;
+      gear.baseSpeed = -gear.baseSpeed;
+      gear.boostFlash = 1;
+      spawnRipple(gear.x, gear.y, gear.outerRadius * 0.8, COLORS.gold);
+      gameStatus.textContent = `${gear.label} spin direction reversed.`;
+    }
   });
-  canvas.addEventListener("pointercancel", () => {
-    rigDragging = false;
-  });
+  canvas.addEventListener(
+    "wheel",
+    (event) => {
+      if (!gameActive) {
+        return;
+      }
+      const gear = findGearAt(toDesignCoordinates(event), 8);
+      if (gear) {
+        event.preventDefault();
+        const delta = event.deltaY < 0 ? 2.2 : -2.2;
+        gear.angularVelocity = clampAngular(gear.angularVelocity + delta);
+        gear.baseSpeed = clampAngular(gear.baseSpeed + delta * 0.5);
+        gear.boostFlash = 0.6;
+        spawnSparks(gear.x, gear.y, Math.cos(gear.angle), Math.sin(gear.angle), 2, COLORS.cyan);
+      }
+    },
+    { passive: false },
+  );
   window.addEventListener("keydown", (event) => {
     if (!gameActive) {
       return;
@@ -878,6 +1986,12 @@
       adjustAim(-1);
     } else if (event.key.toLowerCase() === "d" && !event.repeat) {
       adjustAim(1);
+    } else if (event.key.toLowerCase() === "g" && !event.repeat) {
+      boostAllGears();
+    } else if (event.key.toLowerCase() === "b" && !event.repeat) {
+      toggleBoundsOverlay();
+    } else if (event.key.toLowerCase() === "p" && !event.repeat) {
+      toggleGearsPaused();
     } else if (event.key.toLowerCase() === "r" && !event.repeat) {
       resetPuzzle();
     }
