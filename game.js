@@ -1869,6 +1869,35 @@
   }
 
   function drawTutorialPrompt(time) {
+    if (selectedLevel === 1) {
+      const target = getCurrentTargetGear();
+      const crossedCount = crossedTargetIds.size;
+      let label;
+      let instruction;
+      if (!target) {
+        label = "SPLIT CIRCUIT · BOTH GAPS CROSSED";
+        instruction = "Finish the ink route to complete the level.";
+      } else if (freezeState && freezeState.active && freezeState.gearId === target.id) {
+        label = `SPLIT CIRCUIT · ${target.label} FROZEN`;
+        instruction = "Wait for GAP OPEN, then press C or click CROSS to cross this lane.";
+      } else {
+        label = `SPLIT CIRCUIT · SAFE GAPS ${crossedCount} / 2`;
+        instruction = `Aim at ${target.label}, freeze its safe gap, then cross it. F toggles friction.`;
+      }
+
+      roundedRect(244, 166, 512, 36, 10, "rgba(12, 21, 28, 0.9)", "rgba(145, 229, 220, 0.52)");
+      context.textAlign = "center";
+      context.fillStyle = COLORS.cyan;
+      context.font = "700 8px 'Segoe UI', sans-serif";
+      context.letterSpacing = "1.1px";
+      context.fillText(label, 500, 179);
+      context.fillStyle = COLORS.inkLight;
+      context.font = "10px 'Segoe UI', sans-serif";
+      context.letterSpacing = "0px";
+      context.fillText(instruction, 500, 194);
+      context.textAlign = "left";
+      return;
+    }
     if (selectedLevel !== 0) {
       return;
     }
@@ -2487,7 +2516,7 @@
 
     // Signature calligraphy ink-stroke blade & fixed alignment gate on Target Gear
     if (gear.role === "target") {
-      const alignState = getStrobeAlignmentState();
+      const alignState = getStrobeAlignmentState(gear);
       const gateR = gear.outerRadius + 9;
       const winRad = (alignState.windowDeg * Math.PI) / 180;
 
@@ -2709,7 +2738,11 @@
       context.font = "600 9px 'Segoe UI', sans-serif";
       context.textAlign = "center";
       context.letterSpacing = "1px";
-      context.fillText(lit ? "TARGET LIT" : "TARGET", gear.x, gear.y - gear.outerRadius - 8);
+      context.fillText(
+        selectedLevel === 1 ? gear.label : lit ? "TARGET LIT" : "TARGET",
+        gear.x,
+        gear.y - gear.outerRadius - 8,
+      );
       context.letterSpacing = "0px";
     }
 
