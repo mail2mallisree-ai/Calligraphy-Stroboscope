@@ -11,7 +11,7 @@
   const selectedLevelLabel = document.querySelector("#selected-level-label");
   const menuReturn = document.querySelector("#menu-return");
   const levels = [
-    { name: "Tutorial", minTurns: 1, maxTurns: 1, strokeWindowDeg: 50, perfectDeg: 18, freezeMs: 12000, gearSpeedFactor: 0.32 },
+    { name: "Tutorial", minTurns: 1, maxTurns: 1, strokeWindowDeg: 70, perfectDeg: 25, freezeMs: 15000, gearSpeedFactor: 0.22 },
     { name: "Wandering", minTurns: 1, maxTurns: 2, strokeWindowDeg: 24, perfectDeg: 9, freezeMs: 6000 },
     { name: "Master's hand", minTurns: 1, maxTurns: 3, strokeWindowDeg: 18, perfectDeg: 7, freezeMs: 4500 },
   ];
