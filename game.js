@@ -2363,8 +2363,8 @@
     context.textAlign = "right";
     context.letterSpacing = "1px";
     context.fillText("SOURCE", start.x - 50, start.y + 3);
-    context.textAlign = "left";
-    context.fillText("LANTERN", end.x + 50, end.y + 3);
+    context.textAlign = "center";
+    context.fillText("LANTERN", end.x, end.y + 52);
     context.letterSpacing = "0px";
     context.restore();
   }
