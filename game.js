@@ -470,7 +470,6 @@
     }
 
     // 4) Safe Gear Collision Detection (spinning gears deflect safely; frozen Target Gear safe gap is walkable!)
-    const targetSafeOpen = canSafelyCross().ok;
     gears.forEach((gear) => {
       const gx = player.x;
       const gy = player.y + player.h * 0.52;
@@ -483,7 +482,7 @@
       }
 
       // Allow walking cleanly straight through the aligned frozen Target Gear safe boarding gap!
-      if (gear.role === "target" && gear.frozen && targetSafeOpen && Math.abs(dy) <= 18) {
+      if (gear.role === "target" && gear.frozen && canSafelyCross(gear).ok && Math.abs(dy) <= 18) {
         if (Math.abs(player.vx) > 25 && Math.random() < 0.25) {
           spawnSparks(player.x, player.y + player.h, 0, -1, 1, "#c9ffff");
         }
@@ -513,7 +512,7 @@
           spawnSparks(gear.x + nx * gear.outerRadius, gear.y + ny * gear.outerRadius, nx, ny, 7, COLORS.coral);
           spawnRipple(player.x, player.y + player.h / 2, 12, COLORS.coral);
           gameStatus.textContent = gear.role === "target"
-            ? "Deflected safely from spinning Target Gear. Freeze it at the safe gap to cross."
+            ? `Deflected safely from spinning ${gear.label}. Freeze it at the safe gap to cross.`
             : `Deflected safely from spinning ${gear.label}.`;
         }
       }
@@ -1142,9 +1141,10 @@
         crossingState.active = false;
         crossingState.side = crossingState.side === "left" ? "right" : "left";
         safeCrossings += 1;
+        const crossedTarget = gears.find((gear) => gear.id === crossingState.targetId);
         if (player) {
           player.x = cx;
-          player.y = 444 - player.h;
+          player.y = (crossedTarget ? crossedTarget.y : 444) - player.h;
           player.vx = 0;
           player.vy = 0;
           player.grounded = true;
@@ -1163,6 +1163,20 @@
           until: time + 1600,
         };
         gameStatus.textContent = `Safe crossing complete! Total crossings: ${safeCrossings}.`;
+        if (selectedLevel === 1 && crossedTarget) {
+          crossedTargetIds.add(crossedTarget.id);
+          unfreezeGears(time, false);
+          const nextTarget = getRequiredTargetGear();
+          if (nextTarget) {
+            gameStatus.textContent = `${crossedTarget.label} crossed. Now freeze and cross ${nextTarget.label}.`;
+          } else if (hasWon()) {
+            won = true;
+            gamePhase = GAME_PHASE.SOLVED;
+            gameStatus.textContent = "Both target gaps crossed and the ink route is complete. Split Circuit cleared!";
+          } else {
+            gameStatus.textContent = "Both target gaps crossed. Connect the ink route to complete Split Circuit.";
+          }
+        }
         if (selectedLevel === 0 && tutorialPhase === TUTORIAL_PHASE.CROSS) {
           tutorialPhase = TUTORIAL_PHASE.SPILLS;
           tutorialSpillStartedAt = time;
