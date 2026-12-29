@@ -3,6 +3,17 @@
 
   const canvas = document.querySelector("#game");
   const context = canvas.getContext("2d");
+  const gameShell = document.querySelector(".game-shell");
+  const mainMenu = document.querySelector("#main-menu");
+  const instructionsPanel = document.querySelector("#instructions-panel");
+  const levelsPanel = document.querySelector("#levels-panel");
+  const selectedLevelLabel = document.querySelector("#selected-level-label");
+  const menuReturn = document.querySelector("#menu-return");
+  const levels = [
+    { name: "Beginner", minTurns: 1, maxTurns: 1 },
+    { name: "Wandering", minTurns: 1, maxTurns: 2 },
+    { name: "Master's hand", minTurns: 1, maxTurns: 3 },
+  ];
   const WIDTH = 1000;
   const HEIGHT = 720;
   const GRID_SIZE = 5;
@@ -50,6 +61,8 @@
   let scale = 1;
   let offsetX = 0;
   let offsetY = 0;
+  let selectedLevel = 0;
+  let gameActive = false;
 
   function rotate(direction, turns) {
     return (direction + turns + 4) % 4;
@@ -60,7 +73,8 @@
       Array.from({ length: GRID_SIZE }, () => null),
     );
     route.forEach(({ row, column, exits }) => {
-      let turns = Math.floor(Math.random() * 3) + 1;
+      const { minTurns, maxTurns } = levels[selectedLevel];
+      const turns = Math.floor(Math.random() * (maxTurns - minTurns + 1)) + minTurns;
       tiles[row][column] = {
         exits: exits.map((direction) => rotate(direction, turns)),
         target: exits,
@@ -361,6 +375,9 @@
   }
 
   function draw(time) {
+    if (!gameActive) {
+      return;
+    }
     const bounds = canvas.getBoundingClientRect();
     context.clearRect(0, 0, bounds.width, bounds.height);
     context.save();
@@ -377,8 +394,74 @@
     drawEndpoints(time);
     drawFooter();
     context.restore();
+    if (gameActive) {
+      window.requestAnimationFrame(draw);
+    }
+  }
+
+  function startGame() {
+    resetPuzzle();
+    instructionsPanel.hidden = true;
+    levelsPanel.hidden = true;
+    mainMenu.classList.add("is-leaving");
+    gameShell.classList.add("is-playing");
+    gameActive = true;
     window.requestAnimationFrame(draw);
   }
+
+  function returnToMenu() {
+    gameActive = false;
+    gameShell.classList.remove("is-playing");
+    mainMenu.classList.remove("is-leaving");
+    instructionsPanel.hidden = true;
+    levelsPanel.hidden = true;
+    window.setTimeout(() => document.querySelector("#play-button").focus(), 0);
+  }
+
+  function updateLevelSelection() {
+    const romanNumerals = ["I", "II", "III"];
+    document.querySelectorAll(".level-option").forEach((option) => {
+      const isSelected = Number(option.dataset.level) === selectedLevel;
+      option.classList.toggle("is-selected", isSelected);
+      option.setAttribute("aria-pressed", String(isSelected));
+    });
+    selectedLevelLabel.textContent = `${romanNumerals[selectedLevel]} · ${levels[selectedLevel].name.toUpperCase()}`;
+  }
+
+  document.querySelector("#play-button").addEventListener("click", startGame);
+  document.querySelector("#instructions-button").addEventListener("click", () => {
+    instructionsPanel.hidden = false;
+    instructionsPanel.querySelector(".dialog-back").focus();
+  });
+  document.querySelector("#levels-button").addEventListener("click", () => {
+    levelsPanel.hidden = false;
+    levelsPanel.querySelector(".level-option.is-selected").focus();
+  });
+  document.querySelectorAll('[data-action="back"]').forEach((button) => {
+    button.addEventListener("click", () => {
+      instructionsPanel.hidden = true;
+      levelsPanel.hidden = true;
+      document.querySelector("#play-button").focus();
+    });
+  });
+  document.querySelectorAll(".level-option").forEach((option) => {
+    option.addEventListener("click", () => {
+      selectedLevel = Number(option.dataset.level);
+      updateLevelSelection();
+    });
+  });
+  menuReturn.addEventListener("click", returnToMenu);
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      if (!instructionsPanel.hidden || !levelsPanel.hidden) {
+        instructionsPanel.hidden = true;
+        levelsPanel.hidden = true;
+        document.querySelector("#play-button").focus();
+      } else if (gameActive) {
+        returnToMenu();
+      }
+    }
+  });
 
   function toDesignCoordinates(event) {
     const bounds = canvas.getBoundingClientRect();
@@ -431,6 +514,5 @@
 
   canvas.tabIndex = 0;
   resizeCanvas();
-  resetPuzzle();
-  window.requestAnimationFrame(draw);
+  updateLevelSelection();
 })();
